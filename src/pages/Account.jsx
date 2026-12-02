@@ -74,7 +74,7 @@ export default function Account({ profile, onChanged, onPurge, onBackup }) {
       <section className="card support">
         <div className="card-head"><h2>پشتیبانی</h2></div>
         <div className="support-links">
-          <a className="btn btn-ghost" href="https://wa.me/989302684384" target="_blank" rel="noopener noreferrer"><Icon name="chat" size={18} /><span>واتساپ</span></a>
+          <a className="btn btn-ghost" href="https://t.me/Pistacode_support" target="_blank" rel="noopener noreferrer"><Icon name="chat" size={18} /><span>تلگرام</span><b dir="ltr">@Pistacode_support</b></a>
         </div>
       </section>
       <Credit className="credit-center" />
