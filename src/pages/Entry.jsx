@@ -459,7 +459,35 @@ function ProductionDay({ worker, date, cat, showEff, onSaved }) {
 }
 
 /* ---------- other activities (no product, no standard time) ---------- */
-const newOther = (start = '') => ({ key: Math.random(), task: null, start, end: '', note: '' })
+const newOther = (start = '') => ({ key: Math.random(), task: null, start, end: '', note: '', qty: '', unit: '' })
+
+/** Units used before for other activities (most used first) + the last unit of each activity. */
+function useOtherUnits() {
+  const [u, setU] = useState({ units: [], last: {} })
+  const load = useCallback(async () => {
+    const { data } = await supabase.rpc('other_units')
+    if (data) setU({ units: data.units || [], last: data.last || {} })
+  }, [])
+  useEffect(() => { load() }, [load])
+  return [u, load]
+}
+const qtyText = (o) => (o.quantity != null ? `${num(Number(o.quantity))}${o.unit ? ` ${o.unit}` : ''}` : o.unit || '')
+
+/** Quantity + unit; earlier units are offered as one-tap chips and in the field's suggestion list. */
+function QtyUnit({ qty, unit, onQty, onUnit, units }) {
+  const id = useMemo(() => `units-${Math.random().toString(36).slice(2)}`, [])
+  const shown = units.filter((x) => x !== unit).slice(0, 8)
+  return (
+    <div className="qty-unit">
+      <div className="op-row-grid two">
+        <label><span>مقدار</span><NumInput value={qty} onChange={onQty} placeholder="اختیاری" /></label>
+        <label><span>واحد</span><input className="input" list={id} value={unit} onChange={(e) => onUnit(e.target.value)} placeholder="مثلاً کیسه، لیتر" /></label>
+      </div>
+      <datalist id={id}>{units.map((x) => <option key={x} value={x} />)}</datalist>
+      {shown.length > 0 && <div className="unit-chips">{shown.map((x) => <button key={x} type="button" className="chip sm" onClick={() => onUnit(x)}>{x}</button>)}</div>}
+    </div>
+  )
+}
 
 function OtherDay({ worker, date, cat, onSaved }) {
   const toast = useToast()
@@ -470,23 +498,26 @@ function OtherDay({ worker, date, cat, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [edit, setEdit] = useState(null)
   const [delId, setDelId] = useState(null)
+  const [units, reloadUnits] = useOtherUnits()
   const setR = (key, patch) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
-  const addTask = (id) => setRows([...rows, { ...newOther(rows.length ? rows[rows.length - 1].end : lastEnd), task: id }])
+  const addTask = (id) => setRows([...rows, { ...newOther(rows.length ? rows[rows.length - 1].end : lastEnd), task: id, unit: units.last[id] || '' }])
 
   const saveAll = async () => {
     for (const r of rows) {
       const name = cat.tasks.find((t) => t.id === r.task)?.name || 'فعالیت'
       if (!isTime(r.start) || !isTime(r.end)) return toast(`ساعت شروع و پایان «${name}» را وارد کنید؛ مثلاً ۰۷:۳۰`, 'bad')
       if (r.end <= r.start) return toast(`در «${name}» ساعت پایان باید بعد از شروع باشد`, 'bad')
+      if (r.qty !== '' && !r.unit.trim()) return toast(`واحد مقدار «${name}» را بنویسید؛ مثلاً کیسه`, 'bad')
     }
     setBusy(true)
     for (const r of rows) {
-      const { error } = await supabase.rpc('save_other_work', { p_id: null, p_worker: worker.id, p_date: date, p_task: r.task, p_start: r.start, p_end: r.end, p_note: r.note || null })
+      const { error } = await supabase.rpc('save_other_work', { p_id: null, p_worker: worker.id, p_date: date, p_task: r.task, p_start: r.start, p_end: r.end,
+        p_note: r.note || null, p_qty: r.qty === '' ? null : Number(r.qty), p_unit: r.unit.trim() || null })
       if (error) { setBusy(false); toast(errText(error), 'bad'); onSaved(); return }
     }
     setBusy(false)
     toast(`${fa(rows.length)} فعالیت ثبت شد`)
-    setRows([]); onSaved()
+    setRows([]); reloadUnits(); onSaved()
   }
   const remove = async (id) => {
     const { error } = await supabase.rpc('delete_other_work', { p_id: id })
@@ -509,13 +540,14 @@ function OtherDay({ worker, date, cat, onSaved }) {
                 <div className="job-meta">
                   <span className="mono">{fa(t5(o.start_time))} تا {fa(t5(o.end_time))}</span>
                   <span>({humanDur(mins(t5(o.start_time), t5(o.end_time)) * 60)})</span>
+                  {qtyText(o) && <b>{qtyText(o)}</b>}
                 </div>
               </div>
               {delId === o.id ? (
                 <div className="job-confirm"><Button variant="danger" onClick={() => remove(o.id)}>حذف</Button><Button variant="ghost" onClick={() => setDelId(null)}>نه</Button></div>
               ) : (
                 <div className="job-actions">
-                  <button className="icon-btn" aria-label="ویرایش" onClick={() => setEdit({ ...o, start: t5(o.start_time), end: t5(o.end_time) })}><Icon name="edit" size={18} /></button>
+                  <button className="icon-btn" aria-label="ویرایش" onClick={() => setEdit({ ...o, start: t5(o.start_time), end: t5(o.end_time), qty: o.quantity != null ? String(Number(o.quantity)) : '', unit: o.unit || '' })}><Icon name="edit" size={18} /></button>
                   <button className="icon-btn" aria-label="حذف" onClick={() => setDelId(o.id)}><Icon name="trash" size={18} /></button>
                 </div>
               )}
@@ -539,6 +571,7 @@ function OtherDay({ worker, date, cat, onSaved }) {
                   <label><span>شروع</span><TimeInput value={r.start} onChange={(v) => setR(r.key, { start: v })} /></label>
                   <label><span>پایان</span><TimeInput value={r.end} onChange={(v) => setR(r.key, { end: v })} /></label>
                 </div>
+                <QtyUnit qty={r.qty} unit={r.unit} onQty={(v) => setR(r.key, { qty: v })} onUnit={(v) => setR(r.key, { unit: v })} units={units.units} />
                 <input className="input" placeholder="توضیح (اختیاری)" value={r.note} onChange={(e) => setR(r.key, { note: e.target.value })} />
                 {m != null && <small className={m > 0 ? 'muted' : 'tone-bad'}>{m > 0 ? `مدت: ${humanDur(m * 60)}` : 'پایان باید بعد از شروع باشد'}</small>}
               </div>
@@ -547,12 +580,12 @@ function OtherDay({ worker, date, cat, onSaved }) {
         </div>
       )}
       {rows.length > 0 && <div className="sticky-save"><Button className="btn-block btn-lg" icon="check" loading={busy} onClick={saveAll}>ثبت {fa(rows.length)} فعالیت</Button></div>}
-      {edit && <OtherEditor item={edit} worker={worker} date={date} cat={cat} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); onSaved() }} />}
+      {edit && <OtherEditor item={edit} worker={worker} date={date} cat={cat} units={units.units} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reloadUnits(); onSaved() }} />}
     </>
   )
 }
 
-function OtherEditor({ item, worker, date, cat, onClose, onSaved }) {
+function OtherEditor({ item, worker, date, cat, units, onClose, onSaved }) {
   const toast = useToast()
   const [f, setF] = useState(item)
   const [d, setD] = useState(date)
@@ -560,8 +593,10 @@ function OtherEditor({ item, worker, date, cat, onClose, onSaved }) {
   const save = async () => {
     if (!isTime(f.start) || !isTime(f.end)) return toast('ساعت را به شکل ۲۴ ساعته وارد کنید؛ مثلاً ۰۷:۳۰', 'bad')
     if (f.end <= f.start) return toast('ساعت پایان باید بعد از شروع باشد', 'bad')
+    if (f.qty !== '' && !f.unit.trim()) return toast('واحد مقدار را بنویسید؛ مثلاً کیسه', 'bad')
     setBusy(true)
-    const { error } = await supabase.rpc('save_other_work', { p_id: item.id, p_worker: worker.id, p_date: d, p_task: f.task_id, p_start: f.start, p_end: f.end, p_note: f.note || null })
+    const { error } = await supabase.rpc('save_other_work', { p_id: item.id, p_worker: worker.id, p_date: d, p_task: f.task_id, p_start: f.start, p_end: f.end,
+      p_note: f.note || null, p_qty: f.qty === '' ? null : Number(f.qty), p_unit: f.unit.trim() || null })
     setBusy(false)
     if (error) return toast(errText(error), 'bad')
     toast('ویرایش ذخیره شد'); onSaved()
@@ -574,6 +609,7 @@ function OtherEditor({ item, worker, date, cat, onClose, onSaved }) {
           <Field label="شروع"><TimeInput value={f.start} onChange={(v) => setF({ ...f, start: v })} /></Field>
           <Field label="پایان"><TimeInput value={f.end} onChange={(v) => setF({ ...f, end: v })} /></Field>
         </div>
+        <QtyUnit qty={f.qty} unit={f.unit} onQty={(v) => setF({ ...f, qty: v })} onUnit={(v) => setF({ ...f, unit: v })} units={units} />
         <Field label="تاریخ" hint="برای انتقال این فعالیت به روز دیگر"><JDateInput value={d} onChange={(v) => setD(v > tehranIso() ? tehranIso() : v)} label="تاریخ" /></Field>
         <Field label="توضیح"><input className="input" value={f.note || ''} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
       </div>

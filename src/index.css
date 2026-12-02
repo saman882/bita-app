@@ -787,3 +787,6 @@ button.erow.op-person:hover { border-color: var(--brand); }
 .day-tabs button { flex: 1; }
 .sticky-save { position: sticky; bottom: -16px; padding: 12px 0 4px; background: linear-gradient(transparent, var(--surface) 30%); z-index: 2; }
 .op-row-grid.two { grid-template-columns: 1fr 1fr; }
+.qty-unit { display: flex; flex-direction: column; gap: 6px; }
+.unit-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip.sm { padding: 4px 10px; font-size: .8rem; min-height: 0; }

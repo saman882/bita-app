@@ -99,6 +99,9 @@ function HBars({ rows, unit = '', color, wide, fmt }) {
   )
 }
 
+/** {unit: amount} -> "۱۲ کیسه، ۳ لیتر" */
+const qtyStr = (q, persian) => (q ? Object.entries(q).map(([u, n]) => `${persian ? num(n) : n}${u ? ` ${u}` : ''}`).join('، ') : '')
+
 function Stacked({ rows, keys, fmt }) {
   if (!rows.length) return <p className="muted small">داده‌ای نیست</p>
   return (
@@ -248,9 +251,11 @@ function StaffReport({ range, workers }) {
     const otherBy = new Map(), taskNames = new Set()
     for (const o of oth) {
       taskNames.add(o.task_name)
-      const x = otherBy.get(o.worker_id) || { name: o.worker_name, total: 0, tasks: {} }
+      const x = otherBy.get(o.worker_id) || { name: o.worker_name, total: 0, tasks: {}, qty: {} }
       const m = Number(o.seconds) / 60
-      x.total += m; x.tasks[o.task_name] = (x.tasks[o.task_name] || 0) + m; otherBy.set(o.worker_id, x)
+      x.total += m; x.tasks[o.task_name] = (x.tasks[o.task_name] || 0) + m
+      if (o.quantity != null) { const q = x.qty[o.task_name] || (x.qty[o.task_name] = {}); const u = o.unit || ''; q[u] = (q[u] || 0) + Number(o.quantity) }
+      otherBy.set(o.worker_id, x)
     }
     const effW = Object.fromEntries(res.workers.map((w) => [w.key, w]))
     const names = new Map([...res.workers.map((w) => [w.key, w.name]), ...[...per.values()].map((p) => [p.key, p.name])])
@@ -334,11 +339,11 @@ function StaffReport({ range, workers }) {
 
           {r.otherPeople.length > 0 && (
             <Section title="سایر فعالیت‌های هر همکار" sub="کارهای بدون محصول و بدون زمان استاندارد · در حضور مؤثر حساب می‌شوند، در بهره‌وری نه" range={range}
-              rows={() => [['همکار', ...r.taskNames.map((t) => `${t} (ساعت)`), 'جمع (ساعت)'], ...r.otherPeople.map((p) => [p.name, ...r.taskNames.map((t) => hrs(p.tasks[t] || 0)), hrs(p.total)])]}>
+              rows={() => [['همکار', ...r.taskNames.flatMap((t) => [`${t} (ساعت)`, `${t} (مقدار)`]), 'جمع (ساعت)'], ...r.otherPeople.map((p) => [p.name, ...r.taskNames.flatMap((t) => [hrs(p.tasks[t] || 0), qtyStr(p.qty[t], false)]), hrs(p.total)])]}>
               <HBars rows={r.otherPeople.map((p) => ({ name: p.name, v: p.total }))} fmt={(v) => hm(v)} color={() => '#0ea5e9'} />
               <div className="table-wrap"><table className="table table-sm">
                 <thead><tr><th>همکار</th>{r.taskNames.map((t) => <th key={t}>{t}</th>)}<th>جمع</th></tr></thead>
-                <tbody>{r.otherPeople.map((p) => <tr key={p.name}><td>{p.name}</td>{r.taskNames.map((t) => <td key={t} className="mono">{p.tasks[t] ? hm(p.tasks[t]) : '—'}</td>)}<td className="mono"><b>{hm(p.total)}</b></td></tr>)}</tbody>
+                <tbody>{r.otherPeople.map((p) => <tr key={p.name}><td>{p.name}</td>{r.taskNames.map((t) => <td key={t}>{p.tasks[t] ? <div className="cell2"><b className="mono">{hm(p.tasks[t])}</b>{p.qty[t] && <small>{qtyStr(p.qty[t], true)}</small>}</div> : '—'}</td>)}<td className="mono"><b>{hm(p.total)}</b></td></tr>)}</tbody>
               </table></div>
             </Section>
           )}
