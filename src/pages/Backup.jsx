@@ -9,7 +9,7 @@ import { Icon, Button, Empty, Spinner, useToast } from '../components/ui'
 
 const TABLES = [
   ['workers', 'همکاران'], ['customers', 'مشتریان'], ['product_types', 'گروه‌های محصول'], ['products', 'محصولات'], ['stages', 'عملیات‌ها'],
-  ['standards', 'زمان‌های استاندارد'], ['attendance', 'حضور'], ['jobs', 'عملیات ثبت‌شده'], ['sales', 'فروش'], ['profiles', 'حساب‌ها'], ['roles', 'نقش‌ها'], ['app_settings', 'تنظیمات'],
+  ['standards', 'زمان‌های استاندارد'], ['other_tasks', 'انواع سایر فعالیت‌ها'], ['attendance', 'حضور'], ['jobs', 'عملیات ثبت‌شده'], ['other_work', 'سایر فعالیت‌های ثبت‌شده'], ['sales', 'فروش'], ['profiles', 'حساب‌ها'], ['roles', 'نقش‌ها'], ['app_settings', 'تنظیمات'],
 ]
 const tehranTime = (ts) => new Date(ts).toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false })
 const tehranDay = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' })

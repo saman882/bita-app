@@ -216,28 +216,41 @@ function StaffReport({ range, workers }) {
   const [wh] = useWorkHours()
   const jobs = useRows('v_jobs', 'work_date', range, { worker_id: who }, [who])
   const att = useRows('v_attendance', 'work_date', range, { worker_id: who }, [who])
+  const oth = useRows('v_other_work', 'work_date', range, { worker_id: who }, [who])
 
   const r0 = (a, b) => (a != null && b != null ? a * b : null)
   const r = useMemo(() => {
-    if (!jobs || !att) return null
+    if (!jobs || !att || !oth) return null
     const res = analyze(jobs, [])
-    const opByDay = new Map()
-    for (const j of jobs) if (j.actual_seconds != null) { const k = `${j.worker_id}|${j.work_date}`; opByDay.set(k, (opByDay.get(k) || 0) + Number(j.actual_seconds) / 60) }
+    // active time of a person-day = production operations + other activities (minutes)
+    const prodByDay = new Map(), otherByDay = new Map()
+    for (const j of jobs) if (j.actual_seconds != null) { const k = `${j.worker_id}|${j.work_date}`; prodByDay.set(k, (prodByDay.get(k) || 0) + Number(j.actual_seconds) / 60) }
+    for (const o of oth) { const k = `${o.worker_id}|${o.work_date}`; otherByDay.set(k, (otherByDay.get(k) || 0) + Number(o.seconds) / 60) }
     const per = new Map()
-    const T = { days: 0, presence: 0, work: 0, net: 0, breaks: 0, overtime: 0, otDays: 0, deficit: 0, ops: 0, idle: 0, late: 0, lateDays: 0 }
+    const blankP = () => ({ days: 0, presence: 0, work: 0, net: 0, breaks: 0, overtime: 0, otDays: 0, deficit: 0, ops: 0, prod: 0, other: 0, idle: 0, late: 0, lateDays: 0 })
+    const T = blankP()
     const daily = []
     for (const a of att) {
       const m = dayMetrics(a, wh)
       if (!m) continue
-      const ops = opByDay.get(`${a.worker_id}|${a.work_date}`) || 0
+      const k = `${a.worker_id}|${a.work_date}`
+      const prod = prodByDay.get(k) || 0, other = otherByDay.get(k) || 0, ops = prod + other
       const idle = Math.max(0, m.net - ops)
-      if (!per.has(a.worker_id)) per.set(a.worker_id, { key: a.worker_id, name: a.worker_name, days: 0, presence: 0, work: 0, net: 0, breaks: 0, overtime: 0, otDays: 0, deficit: 0, ops: 0, idle: 0, late: 0, lateDays: 0 })
+      if (!per.has(a.worker_id)) per.set(a.worker_id, { key: a.worker_id, name: a.worker_name, ...blankP() })
       for (const g of [per.get(a.worker_id), T]) {
         g.days += 1; g.presence += m.presence; g.work += m.work; g.net += m.net; g.breaks += m.breaks
-        g.overtime += m.overtime; g.otDays += m.overtime > 0 ? 1 : 0; g.deficit += m.deficit; g.ops += ops; g.idle += idle
+        g.overtime += m.overtime; g.otDays += m.overtime > 0 ? 1 : 0; g.deficit += m.deficit; g.ops += ops; g.prod += prod; g.other += other; g.idle += idle
         g.late += m.late; g.lateDays += m.late > 0 ? 1 : 0
       }
-      daily.push({ ...a, m, ops, idle })
+      daily.push({ ...a, m, ops, prod, other, idle })
+    }
+    // other activities by person × activity
+    const otherBy = new Map(), taskNames = new Set()
+    for (const o of oth) {
+      taskNames.add(o.task_name)
+      const x = otherBy.get(o.worker_id) || { name: o.worker_name, total: 0, tasks: {} }
+      const m = Number(o.seconds) / 60
+      x.total += m; x.tasks[o.task_name] = (x.tasks[o.task_name] || 0) + m; otherBy.set(o.worker_id, x)
     }
     const effW = Object.fromEntries(res.workers.map((w) => [w.key, w]))
     const names = new Map([...res.workers.map((w) => [w.key, w.name]), ...[...per.values()].map((p) => [p.key, p.name])])
@@ -252,8 +265,9 @@ function StaffReport({ range, workers }) {
     }
     const trend = [...trendMap.entries()].sort().map(([key, b]) => ({ key, v: pc(efficiency(b.a, b.s)) }))
     const effect = r0(res.total.eff, T.net ? T.ops / T.net : null)
-    return { res, people, T, effect, daily: daily.sort((a, b) => (a.work_date < b.work_date ? 1 : -1)), trend }
-  }, [jobs, att, wh, mode])
+    return { res, people, T, effect, daily: daily.sort((a, b) => (a.work_date < b.work_date ? 1 : -1)), trend,
+      otherPeople: [...otherBy.values()].sort((a, b) => b.total - a.total), taskNames: [...taskNames] }
+  }, [jobs, att, oth, wh, mode])
 
   const workerItems = workers.map((w) => ({ id: w.id, name: w.full_name }))
   return (
@@ -263,7 +277,7 @@ function StaffReport({ range, workers }) {
         <>
           <div className="kpis">
             <Kpi icon="target" label="بهره‌وری کل" value={pct(r.res.total.eff)} tone={effTone(r.res.total.eff)} sub="استاندارد ÷ صرف‌شده" />
-            <Kpi icon="bolt" label="حضور مؤثر کل" value={pct(r.T.net ? r.T.ops / r.T.net : null)} sub="عملیات ÷ (حضور − استراحت‌ها)" />
+            <Kpi icon="bolt" label="حضور مؤثر کل" value={pct(r.T.net ? r.T.ops / r.T.net : null)} sub="(عملیات تولیدی + سایر فعالیت‌ها) ÷ (حضور − استراحت‌ها)" />
             <Kpi icon="chart" label="اثربخشی کل" value={pct(r.effect)} tone={effTone(r.effect)} sub="بهره‌وری × حضور مؤثر" />
             <Kpi icon="alert" label="کل تأخیر" value={hm(r.T.late)} tone={r.T.late ? 'bad' : ''} sub={`${fa(r.T.lateDays)} بار`} />
             <Kpi icon="clock" label="کل ساعت کارکرد" value={hm(r.T.work)} sub={`${fa(r.T.days)} روز-نفر`} />
@@ -276,12 +290,12 @@ function StaffReport({ range, workers }) {
             <HBars rows={r.people.filter((p) => p.eff != null).map((p) => ({ name: p.name, v: pc(p.eff) }))} unit="٪" color={EFF_COLOR} />
           </Section>
 
-          <Section title="حضور مؤثر هر همکار" sub="مجموع زمان عملیات ÷ (زمان حضور − صبحانه − ناهار − استراحت)" range={range}
-            rows={() => [['همکار', 'زمان عملیات (ساعت)', 'حضور خالص (ساعت)', 'حضور مؤثر ٪'], ...r.people.map((p) => [p.name, hrs(p.p?.ops || 0), hrs(p.p?.net || 0), p.p?.net ? pc(p.p.ops / p.p.net) : ''])]}>
+          <Section title="حضور مؤثر هر همکار" sub="(زمان عملیات تولیدی + سایر فعالیت‌ها) ÷ (زمان حضور − استراحت‌ها)" range={range}
+            rows={() => [['همکار', 'عملیات تولیدی (ساعت)', 'سایر فعالیت‌ها (ساعت)', 'حضور خالص (ساعت)', 'حضور مؤثر ٪'], ...r.people.map((p) => [p.name, hrs(p.p?.prod || 0), hrs(p.p?.other || 0), hrs(p.p?.net || 0), p.p?.net ? pc(p.p.ops / p.p.net) : ''])]}>
             <HBars rows={r.people.filter((p) => p.p?.net).map((p) => ({ name: p.name, v: pc(p.p.ops / p.p.net) }))} unit="٪" color={EFF_COLOR} />
           </Section>
 
-          <Section title="اثربخشی هر همکار" sub="بهره‌وری × حضور مؤثر (= زمان استاندارد ÷ زمان در دسترس) · سبز ۹۵٪ به بالا، زرد ۸۰ تا ۹۵٪، قرمز زیر ۸۰٪" range={range}
+          <Section title="اثربخشی هر همکار" sub="بهره‌وری × حضور مؤثر · سبز ۹۵٪ به بالا، زرد ۸۰ تا ۹۵٪، قرمز زیر ۸۰٪" range={range}
             rows={() => [['همکار', 'بهره‌وری ٪', 'حضور مؤثر ٪', 'اثربخشی ٪'], ...r.people.map((p) => [p.name, pc(p.eff) ?? '', pc(p.presence) ?? '', pc(p.effect) ?? ''])]}>
             <HBars rows={r.people.filter((p) => p.effect != null).map((p) => ({ name: p.name, v: pc(p.effect) }))} unit="٪" color={EFF_COLOR} />
           </Section>
@@ -312,11 +326,22 @@ function StaffReport({ range, workers }) {
             <HBars rows={r.people.filter((p) => p.p).map((p) => ({ name: p.name, v: hrs(p.p.idle) }))} fmt={(v) => hm(v * 60)} color={() => 'var(--warn)'} />
           </Section>
 
-          <Section title="ترکیب زمان حضور هر همکار" sub="زمان عملیات + زمان بیکار + استراحت‌ها = کل زمان حضور (ساعت)" range={range}
-            rows={() => [['همکار', 'زمان عملیات (ساعت)', 'زمان بیکار (ساعت)', 'استراحت‌ها (ساعت)', 'کل حضور (ساعت)'], ...r.people.filter((p) => p.p).map((p) => [p.name, hrs(p.p.ops), hrs(p.p.idle), hrs(p.p.breaks), hrs(p.p.presence)])]}>
-            <Stacked rows={r.people.filter((p) => p.p).map((p) => ({ name: p.name, ops: hrs(Math.min(p.p.ops, p.p.net)), idle: hrs(p.p.idle), breaks: hrs(p.p.breaks) }))}
-              keys={[['ops', 'زمان عملیات', 'var(--good)'], ['idle', 'زمان بیکار', 'var(--warn)'], ['breaks', 'استراحت‌ها', '#94a3b8']]} fmt={(v) => hm(v * 60)} />
+          <Section title="ترکیب زمان حضور هر همکار" sub="عملیات تولیدی + سایر فعالیت‌ها + زمان بیکار + استراحت‌ها = کل زمان حضور (ساعت)" range={range}
+            rows={() => [['همکار', 'عملیات تولیدی (ساعت)', 'سایر فعالیت‌ها (ساعت)', 'زمان بیکار (ساعت)', 'استراحت‌ها (ساعت)', 'کل حضور (ساعت)'], ...r.people.filter((p) => p.p).map((p) => [p.name, hrs(p.p.prod), hrs(p.p.other), hrs(p.p.idle), hrs(p.p.breaks), hrs(p.p.presence)])]}>
+            <Stacked rows={r.people.filter((p) => p.p).map((p) => { const cap = (v) => Math.min(v, p.p.net); return { name: p.name, prod: hrs(cap(p.p.prod)), other: hrs(Math.min(p.p.other, Math.max(0, p.p.net - p.p.prod))), idle: hrs(p.p.idle), breaks: hrs(p.p.breaks) } })}
+              keys={[['prod', 'عملیات تولیدی', 'var(--good)'], ['other', 'سایر فعالیت‌ها', '#0ea5e9'], ['idle', 'زمان بیکار', 'var(--warn)'], ['breaks', 'استراحت‌ها', '#94a3b8']]} fmt={(v) => hm(v * 60)} />
           </Section>
+
+          {r.otherPeople.length > 0 && (
+            <Section title="سایر فعالیت‌های هر همکار" sub="کارهای بدون محصول و بدون زمان استاندارد · در حضور مؤثر حساب می‌شوند، در بهره‌وری نه" range={range}
+              rows={() => [['همکار', ...r.taskNames.map((t) => `${t} (ساعت)`), 'جمع (ساعت)'], ...r.otherPeople.map((p) => [p.name, ...r.taskNames.map((t) => hrs(p.tasks[t] || 0)), hrs(p.total)])]}>
+              <HBars rows={r.otherPeople.map((p) => ({ name: p.name, v: p.total }))} fmt={(v) => hm(v)} color={() => '#0ea5e9'} />
+              <div className="table-wrap"><table className="table table-sm">
+                <thead><tr><th>همکار</th>{r.taskNames.map((t) => <th key={t}>{t}</th>)}<th>جمع</th></tr></thead>
+                <tbody>{r.otherPeople.map((p) => <tr key={p.name}><td>{p.name}</td>{r.taskNames.map((t) => <td key={t} className="mono">{p.tasks[t] ? hm(p.tasks[t]) : '—'}</td>)}<td className="mono"><b>{hm(p.total)}</b></td></tr>)}</tbody>
+              </table></div>
+            </Section>
+          )}
 
           <Section title="بهره‌وری هر همکار در هر عملیات" range={range}
             rows={() => [['همکار', ...r.res.stages.map((s) => s.name), 'کل'], ...r.res.workers.map((w) => [w.name, ...r.res.stages.map((s) => pc(r.res.workerStage.find((c) => c.worker_id === w.key && c.stage_id === s.key)?.eff) ?? ''), pc(w.eff) ?? ''])]}>
@@ -328,13 +353,13 @@ function StaffReport({ range, workers }) {
           </Section>
 
           <Section title="جزئیات روزانهٔ حضور" range={range}
-            rows={() => [['تاریخ', 'همکار', 'ورود', 'خروج', 'تأخیر (دقیقه)', 'استراحت‌ها (ساعت)', 'حضور', 'کارکرد', 'اضافه‌کار', 'زمان عملیات', 'بیکار', 'حضور مؤثر ٪'],
-              ...r.daily.map((d) => [jIso(d.work_date), d.worker_name, d.clock_in?.slice(0, 5), d.clock_out?.slice(0, 5), Math.round(d.m.late), hrs(d.m.breaks), hrs(d.m.presence), hrs(d.m.work), hrs(d.m.overtime), hrs(d.ops), hrs(d.idle), d.m.net ? pc(d.ops / d.m.net) : ''])]}>
+            rows={() => [['تاریخ', 'همکار', 'ورود', 'خروج', 'تأخیر (دقیقه)', 'استراحت‌ها (ساعت)', 'حضور', 'کارکرد', 'اضافه‌کار', 'عملیات تولیدی', 'سایر فعالیت‌ها', 'بیکار', 'حضور مؤثر ٪'],
+              ...r.daily.map((d) => [jIso(d.work_date), d.worker_name, d.clock_in?.slice(0, 5), d.clock_out?.slice(0, 5), Math.round(d.m.late), hrs(d.m.breaks), hrs(d.m.presence), hrs(d.m.work), hrs(d.m.overtime), hrs(d.prod), hrs(d.other), hrs(d.idle), d.m.net ? pc(d.ops / d.m.net) : ''])]}>
             <div className="table-wrap"><table className="table table-sm">
-              <thead><tr><th>تاریخ</th><th>همکار</th><th>ورود</th><th>خروج</th><th>تأخیر</th><th>کارکرد</th><th>اضافه‌کار</th><th>عملیات</th><th>بیکار</th><th>مؤثر</th></tr></thead>
+              <thead><tr><th>تاریخ</th><th>همکار</th><th>ورود</th><th>خروج</th><th>تأخیر</th><th>کارکرد</th><th>اضافه‌کار</th><th>عملیات تولیدی</th><th>سایر فعالیت‌ها</th><th>بیکار</th><th>مؤثر</th></tr></thead>
               <tbody>{r.daily.slice(0, 300).map((d) => (
                 <tr key={d.id}><td>{jDate(d.work_date)}</td><td>{d.worker_name}</td><td className="mono">{fa(d.clock_in?.slice(0, 5))}</td><td className="mono">{fa(d.clock_out?.slice(0, 5))}</td><td className={d.m.late ? 'mono tone-bad' : 'mono muted'}>{d.m.late ? hm(d.m.late) : '—'}</td>
-                  <td className="mono">{hm(d.m.work)}</td><td className="mono">{d.m.overtime ? hm(d.m.overtime) : '—'}</td><td className="mono">{hm(d.ops)}</td><td className="mono">{hm(d.idle)}</td>
+                  <td className="mono">{hm(d.m.work)}</td><td className="mono">{d.m.overtime ? hm(d.m.overtime) : '—'}</td><td className="mono">{hm(d.prod)}</td><td className="mono">{d.other ? hm(d.other) : '—'}</td><td className="mono">{hm(d.idle)}</td>
                   <td><span className={`badge badge-${effTone(d.m.net ? d.ops / d.m.net : null)}`}>{pct(d.m.net ? d.ops / d.m.net : null)}</span></td></tr>))}</tbody>
             </table></div>
           </Section>
@@ -676,11 +701,13 @@ function DashStaff({ range, onOpen }) {
   const [wh] = useWorkHours()
   const jobs = useRows('v_jobs', 'work_date', range, {}, [])
   const att = useRows('v_attendance', 'work_date', range, {}, [])
+  const oth = useRows('v_other_work', 'work_date', range, {}, [])
   const r = useMemo(() => {
-    if (!jobs || !att) return null
+    if (!jobs || !att || !oth) return null
     const res = analyze(jobs, [])
     const opByDay = new Map()
     for (const j of jobs) if (j.actual_seconds != null) { const k = `${j.worker_id}|${j.work_date}`; opByDay.set(k, (opByDay.get(k) || 0) + Number(j.actual_seconds) / 60) }
+    for (const o of oth) { const k = `${o.worker_id}|${o.work_date}`; opByDay.set(k, (opByDay.get(k) || 0) + Number(o.seconds) / 60) }
     const T = { days: 0, net: 0, ops: 0, idle: 0, overtime: 0, late: 0, lateDays: 0 }
     for (const a of att) {
       const m = dayMetrics(a, wh); if (!m) continue
@@ -689,7 +716,7 @@ function DashStaff({ range, onOpen }) {
     }
     const presence = T.net ? T.ops / T.net : null
     return { res, T, presence, effect: res.total.eff != null && presence != null ? res.total.eff * presence : null }
-  }, [jobs, att, wh])
+  }, [jobs, att, oth, wh])
   return (
     <section className="card dash">
       <DashHead title="همکاران" icon="users" onOpen={onOpen && (() => onOpen('staff'))} />

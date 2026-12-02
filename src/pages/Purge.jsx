@@ -34,7 +34,7 @@ export default function Purge() {
     setCounts(null)
     supabase.rpc('purge_counts', { p_from: pf, p_to: pt }).then(({ data: c }) => setCounts(c))
   }
-  const K = [['attendance', 'ساعت ورود و خروج و استراحت‌ها'], ['jobs', 'تولیدات (عملیات ثبت‌شده)'], ['sales', 'فروش‌ها']]
+  const K = [['attendance', 'ساعت ورود و خروج و استراحت‌ها'], ['jobs', 'عملیات تولیدی و سایر فعالیت‌های ثبت‌شده'], ['sales', 'فروش‌ها']]
 
   return (
     <div className="page">

@@ -6,7 +6,7 @@ import { useAccess, can } from '../lib/access'
 import { money } from './SalesEntry'
 
 const COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316', '#64748b']
-const TABS = [['types', 'انواع محصول', 'tag'], ['products', 'محصولات', 'box'], ['stages', 'عملیات‌ها', 'layers'], ['standards', 'زمان استاندارد', 'clock']]
+const TABS = [['types', 'انواع محصول', 'tag'], ['products', 'محصولات', 'box'], ['stages', 'عملیات‌ها', 'layers'], ['standards', 'زمان استاندارد', 'clock'], ['tasks', 'سایر فعالیت‌ها', 'list']]
 
 export default function Catalog({ onBack }) {
   const toast = useToast()
@@ -16,16 +16,17 @@ export default function Catalog({ onBack }) {
   const [d, setD] = useState(null)
 
   const load = useCallback(async () => {
-    const [t, p, s, sd, used] = await Promise.all([
+    const [t, p, s, sd, used, ot] = await Promise.all([
       supabase.from('product_types').select('*').order('sort_order').order('id'),
       supabase.from('products').select('*').order('name'),
       supabase.from('stages').select('*').order('sort_order').order('id'),
       supabase.from('standards').select('*'),
       supabase.rpc('catalog_usage'),
+      supabase.from('other_tasks').select('*').order('sort_order').order('id'),
     ])
     const err = t.error || p.error || s.error || sd.error
     if (err) toast(errText(err), 'bad')
-    setD({ types: t.data || [], products: p.data || [], stages: s.data || [], standards: sd.data || [], used: used.data || {} })
+    setD({ types: t.data || [], products: p.data || [], stages: s.data || [], standards: sd.data || [], used: used.data || {}, tasks: ot.data || [] })
   }, [toast])
   useEffect(() => { load() }, [load])
 
@@ -43,6 +44,7 @@ export default function Catalog({ onBack }) {
           {tab === 'stages' && <Stages d={d} reload={load} />}
           {tab === 'standards' && <Standards d={d} reload={load} />}
           {tab === 'types' && <Types d={d} reload={load} />}
+          {tab === 'tasks' && <Tasks d={d} reload={load} />}
         </>
       )}
     </div>
@@ -291,6 +293,45 @@ function Types({ d, reload }) {
         {edit && <div className="form">
           <Field label="نام نوع"><input className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus={!edit.id} /></Field>
           <Field label="ترتیب نمایش"><NumInput value={edit.sort_order} onChange={(v) => setEdit({ ...edit, sort_order: v })} /></Field>
+        </div>}
+      </Sheet>
+    </>
+  )
+}
+
+/* ---------------- other activities (no product, no standard) ---------------- */
+function Tasks({ d, reload }) {
+  const [edit, setEdit] = useState(null)
+  const [busy, run] = useSave(reload)
+  const save = async () => {
+    const row = { name: normalizeFa(edit.name).trim(), active: edit.active, sort_order: Number(toEn(edit.sort_order)) || 0 }
+    if (!row.name) return
+    if (await run(() => edit.id ? supabase.from('other_tasks').update(row).eq('id', edit.id) : supabase.from('other_tasks').insert(row), 'ذخیره شد')) setEdit(null)
+  }
+  const del = async () => { if (await run(() => supabase.from('other_tasks').delete().eq('id', edit.id), 'حذف شد')) setEdit(null) }
+  return (
+    <>
+      <div className="toolbar"><span className="muted small grow">کارهایی که به محصول خاصی مربوط نیستند و زمان استاندارد ندارند (نظافت، تعمیرات، جلسه…). در ثبت روزانه برای هر همکار با ساعت شروع و پایان ثبت می‌شوند؛ در «حضور مؤثر» حساب می‌شوند ولی در «بهره‌وری» نه.</span>
+        <Button icon="plus" onClick={() => setEdit({ name: '', active: true, sort_order: String(d.tasks.length + 1) })}>فعالیت جدید</Button></div>
+      {d.tasks.length === 0 ? <Empty icon="list" title="هنوز فعالیتی تعریف نشده" /> : (
+        <div className="list">
+          {d.tasks.map((t) => (
+            <button key={t.id} className={`list-item as-btn ${t.active ? '' : 'is-off'}`} onClick={() => setEdit({ ...t, sort_order: String(t.sort_order) })}>
+              <span className="stage-swatch" style={{ background: '#64748b' }}><Icon name="list" size={18} /></span>
+              <div className="grow"><b>{t.name}</b>{!t.active && <small className="muted">غیرفعال</small>}</div>
+              <Icon name="edit" size={18} className="muted" />
+            </button>
+          ))}
+        </div>
+      )}
+      <Sheet open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'ویرایش فعالیت' : 'فعالیت جدید'}
+        footer={<div className="row-gap">
+          {edit?.id && <Button variant="ghost-danger" icon="trash" loading={busy} onClick={del}>حذف</Button>}
+          <Button className="grow" icon="check" loading={busy} onClick={save}>ذخیره</Button></div>}>
+        {edit && <div className="form">
+          <Field label="نام فعالیت"><input className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus={!edit.id} placeholder="مثلاً نظافت" /></Field>
+          <Field label="ترتیب نمایش"><NumInput value={edit.sort_order} onChange={(v) => setEdit({ ...edit, sort_order: v })} /></Field>
+          <label className="check"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> فعال (در ثبت روزانه نشان داده شود)</label>
         </div>}
       </Sheet>
     </>

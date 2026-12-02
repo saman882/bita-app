@@ -16,16 +16,17 @@ const mins = (a, b) => {
 
 /** Catalog lists (products with group, operations) — readable by any staff. */
 export function useCatalog() {
-  const [cat, setCat] = useState({ products: [], stages: [], types: [], loaded: false })
+  const [cat, setCat] = useState({ products: [], stages: [], types: [], tasks: [], loaded: false })
   const load = useCallback(async () => {
-    const [p, s, t] = await Promise.all([
+    const [p, s, t, o] = await Promise.all([
       supabase.from('products').select('id, name, active, price, type_id, product_types(name, sort_order)').order('name'),
       supabase.from('stages').select('id, name, color, sort_order, active, is_packaging').order('sort_order').order('id'),
       supabase.from('product_types').select('*').order('sort_order'),
+      supabase.from('other_tasks').select('*').order('sort_order').order('id'),
     ])
     const products = (p.data || []).map((x) => ({ ...x, type: x.product_types?.name, typeOrder: x.product_types?.sort_order ?? 0, sub: x.product_types?.name }))
       .sort((a, b) => a.typeOrder - b.typeOrder || a.name.localeCompare(b.name, 'fa'))
-    setCat({ products, stages: s.data || [], types: t.data || [], loaded: true })
+    setCat({ products, stages: s.data || [], types: t.data || [], tasks: o.data || [], loaded: true })
   }, [])
   useEffect(() => { load() }, [load])
   return [cat, load]
@@ -60,7 +61,7 @@ export function DatePicker({ date, setDate, kind, extra }) {
 
 const BRANCHES = [
   { id: 'attendance', label: 'حضور همکاران', text: 'ورود، خروج و استراحت‌های هر همکار', icon: 'clock', perm: 'entry_production' },
-  { id: 'operations', label: 'عملیات تولید', text: 'محصول، عملیات، ساعت و تعداد هر همکار', icon: 'layers', perm: 'entry_production' },
+  { id: 'operations', label: 'فعالیت همکاران', text: 'عملیات تولیدی و سایر فعالیت‌های هر همکار', icon: 'layers', perm: 'entry_production' },
   { id: 'sales', label: 'فروش', text: 'فاکتورهای فروش و ورود از اکسل', icon: 'tag', perm: 'entry_sales' },
 ]
 
@@ -283,32 +284,33 @@ function OperationsEntry({ date, setDate }) {
   const [cat] = useCatalog()
   const list = useFiltered(rows, q)
   const worker = rows?.find((r) => r.id === open)
-  const withJobs = (rows || []).filter((r) => r.jobs?.length).length
+  const withJobs = (rows || []).filter((r) => r.jobs?.length || r.other?.length).length
 
   return (
     <>
-      <DatePicker date={date} setDate={setDate} kind="production" extra={`عملیات ${fa(withJobs)} همکار ثبت شده`} />
+      <DatePicker date={date} setDate={setDate} kind="production" extra={`فعالیت ${fa(withJobs)} همکار ثبت شده`} />
       <SearchBox value={q} onChange={setQ} placeholder="جستجوی نام همکار…" />
       {!rows ? <div className="page-center"><Spinner size={28} /></div> : list.length === 0 ? (
         <Empty icon="users" title={rows.length ? 'همکاری با این نام پیدا نشد' : 'هنوز همکاری تعریف نشده'} />
       ) : (
         <div className="entry-list">
           {list.map((r) => {
-            const jobs = r.jobs || []
+            const jobs = r.jobs || [], other = r.other || []
+            const otherMin = other.reduce((t, o) => t + (mins(t5(o.start_time), t5(o.end_time)) || 0), 0)
             const Q = jobs.reduce((s, j) => s + Number(j.quantity), 0)
             let A = 0, S = 0
             if (showEff) for (const j of jobs) if (j.actual != null && j.std_seconds != null) { A += Number(j.actual); S += Number(j.quantity) * Number(j.std_seconds) }
             const eff = showEff ? efficiency(A, S) : null
             return (
-              <button key={r.id} className={`erow op-person ${jobs.length ? 'has' : 'draft'} ${r.active ? '' : 'is-off'}`} onClick={() => setOpen(r.id)}>
+              <button key={r.id} className={`erow op-person ${jobs.length || other.length ? 'has' : 'draft'} ${r.active ? '' : 'is-off'}`} onClick={() => setOpen(r.id)}>
                 <div className="erow-head">
                   <div className="avatar">{r.full_name.trim()[0]}</div>
                   <div className="grow">
                     <b>{r.full_name}</b>
-                    <small className="muted">{jobs.length ? <>{fa(jobs.length)} عملیات · {num(Q)} عدد</> : 'هنوز عملیاتی ثبت نشده'}{r.att ? ` · حضور ${fa(t5(r.att.clock_in))}–${fa(t5(r.att.clock_out))}` : ' · حضور ثبت نشده'}</small>
+                    <small className="muted">{jobs.length ? <>{fa(jobs.length)} عملیات تولیدی · {num(Q)} عدد</> : 'عملیات تولیدی ثبت نشده'}{other.length > 0 && <> · سایر فعالیت‌ها {humanDur(otherMin * 60)}</>}{r.att ? ` · حضور ${fa(t5(r.att.clock_in))}–${fa(t5(r.att.clock_out))}` : ' · حضور ثبت نشده'}</small>
                   </div>
                   {eff != null && <span className={`badge badge-${effTone(eff)}`}>{pct(eff)}</span>}
-                  <span className="erow-cta">{jobs.length ? 'ویرایش' : 'ثبت عملیات'}<Icon name="chev" size={16} className="flip" /></span>
+                  <span className="erow-cta">{jobs.length || other.length ? 'ویرایش' : 'ثبت فعالیت'}<Icon name="chev" size={16} className="flip" /></span>
                 </div>
               </button>
             )
@@ -324,6 +326,21 @@ function OperationsEntry({ date, setDate }) {
 const newRow = (start = '') => ({ start, end: '', qty: '' })
 
 function WorkerDay({ worker, date, cat, showEff, onClose, onSaved }) {
+  const [tab, setTab] = useState('prod')
+  const other = worker.other || []
+  return (
+    <Sheet open onClose={onClose} title={`${worker.full_name} — ${jDateLong(date)}`}>
+      <div className="seg day-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'prod'} className={tab === 'prod' ? 'on' : ''} onClick={() => setTab('prod')}>عملیات تولیدی{worker.jobs?.length ? ` (${fa(worker.jobs.length)})` : ''}</button>
+        <button role="tab" aria-selected={tab === 'other'} className={tab === 'other' ? 'on' : ''} onClick={() => setTab('other')}>سایر فعالیت‌ها{other.length ? ` (${fa(other.length)})` : ''}</button>
+      </div>
+      {tab === 'prod' ? <ProductionDay worker={worker} date={date} cat={cat} showEff={showEff} onSaved={onSaved} />
+        : <OtherDay worker={worker} date={date} cat={cat} onSaved={onSaved} />}
+    </Sheet>
+  )
+}
+
+function ProductionDay({ worker, date, cat, showEff, onSaved }) {
   const toast = useToast()
   const [product, setProduct] = useState(null)
   const [picked, setPicked] = useState([])
@@ -373,8 +390,7 @@ function WorkerDay({ worker, date, cat, showEff, onClose, onSaved }) {
   }
 
   return (
-    <Sheet open onClose={onClose} title={`${worker.full_name} — ${jDateLong(date)}`}
-      footer={picked.length > 0 && <Button className="btn-block btn-lg" icon="check" loading={busy} onClick={saveAll}>ثبت {fa(picked.length)} عملیات</Button>}>
+    <>
       {jobs.length > 0 && (
         <div className="jobs">
           <div className="sub-head">ثبت‌شده در این روز</div>
@@ -436,7 +452,131 @@ function WorkerDay({ worker, date, cat, showEff, onClose, onSaved }) {
           )
         })}
       </div>
+      {picked.length > 0 && <div className="sticky-save"><Button className="btn-block btn-lg" icon="check" loading={busy} onClick={saveAll}>ثبت {fa(picked.length)} عملیات</Button></div>}
       {edit && <JobEditor job={edit} worker={worker} date={date} cat={cat} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); onSaved() }} />}
+    </>
+  )
+}
+
+/* ---------- other activities (no product, no standard time) ---------- */
+const newOther = (start = '') => ({ key: Math.random(), task: null, start, end: '', note: '' })
+
+function OtherDay({ worker, date, cat, onSaved }) {
+  const toast = useToast()
+  const other = worker.other || []
+  const lastEnd = [...(worker.jobs || []).map((j) => t5(j.end_time)), ...other.map((o) => t5(o.end_time))].filter(Boolean).sort().pop() || ''
+  const tasks = cat.tasks.filter((t) => t.active)
+  const [rows, setRows] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [edit, setEdit] = useState(null)
+  const [delId, setDelId] = useState(null)
+  const setR = (key, patch) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const addTask = (id) => setRows([...rows, { ...newOther(rows.length ? rows[rows.length - 1].end : lastEnd), task: id }])
+
+  const saveAll = async () => {
+    for (const r of rows) {
+      const name = cat.tasks.find((t) => t.id === r.task)?.name || 'فعالیت'
+      if (!isTime(r.start) || !isTime(r.end)) return toast(`ساعت شروع و پایان «${name}» را وارد کنید؛ مثلاً ۰۷:۳۰`, 'bad')
+      if (r.end <= r.start) return toast(`در «${name}» ساعت پایان باید بعد از شروع باشد`, 'bad')
+    }
+    setBusy(true)
+    for (const r of rows) {
+      const { error } = await supabase.rpc('save_other_work', { p_id: null, p_worker: worker.id, p_date: date, p_task: r.task, p_start: r.start, p_end: r.end, p_note: r.note || null })
+      if (error) { setBusy(false); toast(errText(error), 'bad'); onSaved(); return }
+    }
+    setBusy(false)
+    toast(`${fa(rows.length)} فعالیت ثبت شد`)
+    setRows([]); onSaved()
+  }
+  const remove = async (id) => {
+    const { error } = await supabase.rpc('delete_other_work', { p_id: id })
+    if (error) return toast(errText(error), 'bad')
+    toast('حذف شد'); setDelId(null); onSaved()
+  }
+
+  return (
+    <>
+      <p className="muted small">کارهایی که به محصول خاصی مربوط نیستند (مثل نظافت، تعمیرات، جلسه). زمان استاندارد ندارند و در «بهره‌وری» حساب نمی‌شوند، ولی در «حضور مؤثر» حساب می‌شوند.</p>
+      {other.length > 0 && (
+        <div className="jobs">
+          <div className="sub-head">ثبت‌شده در این روز</div>
+          {other.map((o) => (
+            <div key={o.id} className="job other" style={{ '--c': '#94a3b8' }}>
+              <span className="job-bar" />
+              <div className="grow">
+                <div className="job-top"><b>{o.task_name}</b></div>
+                {o.note && <small className="muted">{o.note}</small>}
+                <div className="job-meta">
+                  <span className="mono">{fa(t5(o.start_time))} تا {fa(t5(o.end_time))}</span>
+                  <span>({humanDur(mins(t5(o.start_time), t5(o.end_time)) * 60)})</span>
+                </div>
+              </div>
+              {delId === o.id ? (
+                <div className="job-confirm"><Button variant="danger" onClick={() => remove(o.id)}>حذف</Button><Button variant="ghost" onClick={() => setDelId(null)}>نه</Button></div>
+              ) : (
+                <div className="job-actions">
+                  <button className="icon-btn" aria-label="ویرایش" onClick={() => setEdit({ ...o, start: t5(o.start_time), end: t5(o.end_time) })}><Icon name="edit" size={18} /></button>
+                  <button className="icon-btn" aria-label="حذف" onClick={() => setDelId(o.id)}><Icon name="trash" size={18} /></button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="sub-head">{other.length ? 'افزودن فعالیت دیگر' : 'ثبت سایر فعالیت‌های این روز'}</div>
+      {tasks.length === 0 ? <p className="muted">هنوز فعالیتی تعریف نشده؛ از «اطلاعات پایه ← محصولات و عملیات ← سایر فعالیت‌ها» اضافه کنید.</p> : (
+        <div className="form">
+          <div className="op-chips">
+            {tasks.map((t) => <button key={t.id} type="button" className="op-chip" style={{ '--c': '#64748b' }} onClick={() => addTask(t.id)}><Icon name="plus" size={14} />{t.name}</button>)}
+          </div>
+          {rows.map((r) => {
+            const m = mins(r.start, r.end)
+            return (
+              <div key={r.key} className="op-row" style={{ '--c': '#64748b' }}>
+                <div className="op-row-head"><b>{cat.tasks.find((t) => t.id === r.task)?.name}</b>
+                  <button className="icon-btn" onClick={() => setRows(rows.filter((x) => x.key !== r.key))} aria-label="برداشتن"><Icon name="x" size={16} /></button></div>
+                <div className="op-row-grid two">
+                  <label><span>شروع</span><TimeInput value={r.start} onChange={(v) => setR(r.key, { start: v })} /></label>
+                  <label><span>پایان</span><TimeInput value={r.end} onChange={(v) => setR(r.key, { end: v })} /></label>
+                </div>
+                <input className="input" placeholder="توضیح (اختیاری)" value={r.note} onChange={(e) => setR(r.key, { note: e.target.value })} />
+                {m != null && <small className={m > 0 ? 'muted' : 'tone-bad'}>{m > 0 ? `مدت: ${humanDur(m * 60)}` : 'پایان باید بعد از شروع باشد'}</small>}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {rows.length > 0 && <div className="sticky-save"><Button className="btn-block btn-lg" icon="check" loading={busy} onClick={saveAll}>ثبت {fa(rows.length)} فعالیت</Button></div>}
+      {edit && <OtherEditor item={edit} worker={worker} date={date} cat={cat} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); onSaved() }} />}
+    </>
+  )
+}
+
+function OtherEditor({ item, worker, date, cat, onClose, onSaved }) {
+  const toast = useToast()
+  const [f, setF] = useState(item)
+  const [d, setD] = useState(date)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    if (!isTime(f.start) || !isTime(f.end)) return toast('ساعت را به شکل ۲۴ ساعته وارد کنید؛ مثلاً ۰۷:۳۰', 'bad')
+    if (f.end <= f.start) return toast('ساعت پایان باید بعد از شروع باشد', 'bad')
+    setBusy(true)
+    const { error } = await supabase.rpc('save_other_work', { p_id: item.id, p_worker: worker.id, p_date: d, p_task: f.task_id, p_start: f.start, p_end: f.end, p_note: f.note || null })
+    setBusy(false)
+    if (error) return toast(errText(error), 'bad')
+    toast('ویرایش ذخیره شد'); onSaved()
+  }
+  return (
+    <Sheet open onClose={onClose} title="ویرایش فعالیت" footer={<Button className="btn-block" icon="check" loading={busy} onClick={save}>ذخیره</Button>}>
+      <div className="form">
+        <Field label="فعالیت"><SearchSelect label="انتخاب فعالیت" items={cat.tasks} value={f.task_id} onChange={(v) => setF({ ...f, task_id: v })} /></Field>
+        <div className="grid2">
+          <Field label="شروع"><TimeInput value={f.start} onChange={(v) => setF({ ...f, start: v })} /></Field>
+          <Field label="پایان"><TimeInput value={f.end} onChange={(v) => setF({ ...f, end: v })} /></Field>
+        </div>
+        <Field label="تاریخ" hint="برای انتقال این فعالیت به روز دیگر"><JDateInput value={d} onChange={(v) => setD(v > tehranIso() ? tehranIso() : v)} label="تاریخ" /></Field>
+        <Field label="توضیح"><input className="input" value={f.note || ''} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      </div>
     </Sheet>
   )
 }
