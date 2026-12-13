@@ -511,6 +511,7 @@ function SalesReport({ range, types }) {
   const r = useMemo(() => {
     if (!sales) return null
     let qty = 0, amount = 0
+    const discount = sales.reduce((t, x) => t + Number(x.discount || 0), 0)
     const byType = new Map(), byProduct = new Map(), byCust = new Map(), trendM = new Map()
     for (const s of sales) {
       const q = Number(s.quantity), a = Number(s.amount)
@@ -522,8 +523,7 @@ function SalesReport({ range, types }) {
       const ct = c.byType[s.type_name] || (c.byType[s.type_name] = { qty: 0, amount: 0 }); ct.qty += q; ct.amount += a
       const k = bucketOf(s.sale_date, mode); const b = trendM.get(k) || { qty: 0, amount: 0 }; b.qty += q; b.amount += a; trendM.set(k, b)
     }
-    return {
-      qty, amount,
+    return { discount,       qty, amount,
       types: [...byType.values()].sort((a, b) => b.amount - a.amount || b.qty - a.qty),
       products: [...byProduct.values()].sort((a, b) => b.amount - a.amount || b.qty - a.qty),
       customers: [...byCust.values()].sort((a, b) => b.amount - a.amount || b.qty - a.qty),
@@ -540,7 +540,8 @@ function SalesReport({ range, types }) {
       {!r ? <div className="page-center"><Spinner size={28} /></div> : !sales.length ? <Empty icon="tag" title="در این بازه فروشی ثبت نشده" /> : (
         <>
           <div className="kpis">
-            <Kpi icon="tag" label="مبلغ کل فروش" value={money(r.amount)} tone="good" />
+            <Kpi icon="tag" label="مبلغ کل فروش" value={money(r.amount)} tone="good" sub="پس از کسر تخفیف" />
+            {r.discount > 0 && <Kpi icon="tag" label="مجموع تخفیف‌ها" value={money(r.discount)} tone="bad" sub={`${pct(r.discount / (r.amount + r.discount))} از مبلغ قبل از تخفیف`} />}
             <Kpi icon="box" label="تعداد کل فروش" value={num(r.qty)} sub={`${fa(r.products.length)} محصول`} />
             <Kpi icon="users" label="مشتریان" value={fa(r.customers.length)} />
           </div>

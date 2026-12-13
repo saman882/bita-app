@@ -5,6 +5,7 @@ import { readInvoiceFile } from '../lib/invoiceXls'
 import { Icon, Button, Sheet, Field, NumInput, Empty, Spinner, useToast, SearchSelect, JDateInput } from '../components/ui'
 import { DatePicker, useCatalog } from './Entry'
 
+const lineNet = (r) => Number(r.quantity) * Number(r.unit_price) - Number(r.discount || 0)
 export const money = (v) => `${num(Math.round(Number(v) || 0))} ریال`
 
 export function useCustomers() {
@@ -58,7 +59,7 @@ export default function SalesEntry({ date, setDate }) {
     return [...m.values()]
   }, [rows])
   const dayQty = (rows || []).reduce((s, r) => s + Number(r.quantity), 0)
-  const dayAmount = (rows || []).reduce((s, r) => s + Number(r.quantity) * Number(r.unit_price), 0)
+  const dayAmount = (rows || []).reduce((s, r) => s + lineNet(r), 0)
 
   const save = async () => {
     if (!customer) return toast('مشتری را انتخاب کنید', 'bad')
@@ -128,16 +129,16 @@ export default function SalesEntry({ date, setDate }) {
         {!rows ? <Spinner /> : byCustomer.length === 0 ? <p className="muted">فروشی ثبت نشده.</p> : (
           <div className="days">
             {byCustomer.map((c) => {
-              const q = c.items.reduce((s, r) => s + Number(r.quantity), 0), a = c.items.reduce((s, r) => s + Number(r.quantity) * Number(r.unit_price), 0)
+              const q = c.items.reduce((s, r) => s + Number(r.quantity), 0), a = c.items.reduce((s, r) => s + lineNet(r), 0), dsc = c.items.reduce((s, r) => s + Number(r.discount || 0), 0)
               return (
                 <div key={c.id} className="day open">
-                  <div className="day-head static"><div><b>{c.name}</b>{[...new Set(c.items.map((r) => r.invoice_no).filter(Boolean))].map((n) => <span key={n} className="badge badge-soft">فاکتور {fa(n)}</span>)}<small className="muted">کد {fa(c.code)} · {fa(c.items.length)} قلم · {num(q)} عدد</small></div><b>{money(a)}</b></div>
+                  <div className="day-head static"><div><b>{c.name}</b>{[...new Set(c.items.map((r) => r.invoice_no).filter(Boolean))].map((n) => <span key={n} className="badge badge-soft">فاکتور {fa(n)}</span>)}<small className="muted">کد {fa(c.code)} · {fa(c.items.length)} قلم · {num(q)} عدد{dsc > 0 && <> · تخفیف {money(dsc)}</>}</small></div><b>{money(a)}</b></div>
                   <div className="day-body">
                     {c.items.map((r) => (
                       <div key={r.id} className="job">
                         <div className="grow">
                           <b>{r.product_name}</b>
-                          <div className="job-meta"><span>{num(Number(r.quantity))} عدد × {money(r.unit_price)}</span><b>{money(Number(r.quantity) * Number(r.unit_price))}</b></div>
+                          <div className="job-meta"><span>{num(Number(r.quantity))} عدد × {money(r.unit_price)}</span>{Number(r.discount) > 0 && <span className="tone-bad">تخفیف {money(r.discount)}</span>}<b>{money(lineNet(r))}</b></div>
                         </div>
                         {delId === r.id ? (
                           <div className="job-confirm"><Button variant="danger" onClick={() => remove(r.id)}>حذف</Button><Button variant="ghost" onClick={() => setDelId(null)}>نه</Button></div>
@@ -254,14 +255,22 @@ function ImportInvoices({ date, onClose, onDone }) {
           </label>
           {items?.length === 0 && <p className="muted">فاکتوری پیدا نشد.</p>}
           {items?.map((inv) => {
-            const total = inv.lines.reduce((s, l) => s + l.qty * l.price, 0)
+            const off = inv.net != null && Math.abs(inv.net - inv.total - (inv.additions || 0)) > 1
             return (
               <div key={inv.key} className="imp-inv">
                 <div className="imp-inv-head"><b>فاکتور {fa(inv.invoice_no || '—')}</b><span className="muted small">{inv.file}</span></div>
                 <small className="muted">خریدار: {inv.customer.name}{inv.time && ` · ساعت ${fa(inv.time)}`}</small>
-                <ul className="imp-lines">{inv.lines.map((l, i) => <li key={i}><span>{l.name} <small className="muted">({fa(l.code)})</small></span><span>{num(l.qty)} × {money(l.price)}</span></li>)}</ul>
+                <ul className="imp-lines">{inv.lines.map((l, i) => (
+                  <li key={i}><span>{l.name} <small className="muted">({fa(l.code)})</small></span>
+                    <span className="imp-line-amt">{num(l.qty)} × {money(l.price)}{l.discount > 0 && <small className="tone-bad">تخفیف {money(l.discount)}{l.discount > l.lineDiscount && l.lineDiscount > 0 ? ` (ردیف ${money(l.lineDiscount)} + سهم فاکتور)` : l.discount > l.lineDiscount ? ' (سهم از تخفیف فاکتور)' : ''}</small>}<b>{money(l.qty * l.price - l.discount)}</b></span></li>))}</ul>
+                <div className="imp-sum">
+                  <div><span>جمع</span><b>{money(inv.gross)}</b></div>
+                  {inv.discount > 0 && <div className="tone-bad"><span>تخفیف{inv.invoiceDiscount > 0 && inv.discount > inv.invoiceDiscount ? ' (ردیف‌ها + کل فاکتور)' : inv.invoiceDiscount > 0 ? ' (روی کل فاکتور)' : ' (روی ردیف‌ها)'}</span><b>− {money(inv.discount)}</b></div>}
+                  {inv.additions > 0 && <div className="muted"><span>اضافات / مالیات (در گزارش فروش حساب نمی‌شود)</span><b>+ {money(inv.additions)}</b></div>}
+                  <div className="imp-net"><span>مبلغ نهایی فاکتور</span><b>{money(inv.total + (inv.additions || 0))}</b></div>
+                  {off && <small className="tone-bad">«خالص فاکتور» در فایل {money(inv.net)} است؛ با محاسبه فرق دارد. فایل را بررسی کنید.</small>}
+                </div>
                 <div className="imp-inv-foot">
-                  <span>جمع: <b>{money(total)}</b></span>
                   <div className="imp-date"><span className="muted small">{inv.dateFromFile ? 'تاریخ فاکتور' : 'تاریخ (در فایل نیست)'}</span>
                     <JDateInput value={inv.date} onChange={(v) => setDate(inv.key, v > tehranIso() ? tehranIso() : v)} label="تاریخ فاکتور" /></div>
                 </div>

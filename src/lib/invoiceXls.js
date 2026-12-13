@@ -10,7 +10,9 @@ const clean = (v) => normalizeFa(toEn(String(v ?? ''))).replace(/‌/g, ' ').rep
 const isLabel = (v) => /[:：]\s*$|^\s*:/.test(String(v))
 const num = (v) => {
   if (typeof v === 'number') return v
-  const n = Number(clean(v).replace(/[,٬،\s]/g, ''))
+  const t = clean(v).replace(/[,٬،\s]/g, '').replace(/[()]/g, '')
+  if (!t) return null
+  const n = Number(t)
   return Number.isFinite(n) ? n : null
 }
 
@@ -62,7 +64,9 @@ export function parseInvoiceSheet(XLSX, ws) {
   const head = g.findIndex((row) => row.some((v) => /کد کالا/.test(clean(v))) && row.some((v) => /شرح کالا|نام کالا/.test(clean(v))))
   if (head < 0) return null
   const col = (re) => g[head].findIndex((v) => re.test(clean(v)))
-  const C = { code: col(/کد کالا/), name: col(/شرح کالا|نام کالا/), qty: col(/^مقدار|تعداد/), price: col(/قیمت واحد|فی/), total: col(/قیمت کل|مبلغ کل/) }
+  const C = { code: col(/کد کالا/), name: col(/شرح کالا|نام کالا/), qty: col(/^مقدار|تعداد/), price: col(/قیمت واحد|فی/),
+    total: col(/قیمت کل|مبلغ کل/), disc: g[head].findIndex((v) => /تخفیف/.test(clean(v)) && !/پس از|بعد از|خالص/.test(clean(v))),
+    extra: col(/مالیات|عوارض|ارزش افزوده/) }
   const lines = []
   for (let y = head + 1; y < g.length; y++) {
     const row = g[y]
@@ -73,9 +77,39 @@ export function parseInvoiceSheet(XLSX, ws) {
     let price = C.price >= 0 ? num(row[C.price]) : null
     const total = C.total >= 0 ? num(row[C.total]) : null
     if (price == null && total != null && qty) price = total / qty
-    lines.push({ code, name, qty, price: price ?? 0, unit: '' })
+    price = price ?? 0
+    const gross = qty * price
+    // تخفیف ردیف: از ستون «تخفیف»، وگرنه اگر «قیمت کل» کمتر از تعداد × قیمت واحد بود، اختلافش
+    let disc = C.disc >= 0 ? Math.abs(num(row[C.disc]) ?? 0) : 0
+    if (!disc && C.extra < 0 && total != null && total < gross - 0.5) disc = gross - total
+    lines.push({ code, name, qty, price, unit: '', lineDiscount: Math.min(disc, gross), discount: Math.min(disc, gross) })
   }
   if (!lines.length) return null
+
+  // پایین فاکتور: «تخفیف :»، «اضافات/مالیات :» و «خالص فاکتور :»
+  const net = num(findLabel(g, /^خالص فاکتور/))
+  const footDisc = Math.abs(num(findLabel(g, /^(جمع )?تخفیف/)) ?? 0)
+  const additions = num(findLabel(g, /^(اضافات|مالیات|عوارض|ارزش افزوده|هزینه)/)) ?? 0
+  const gross = lines.reduce((t, l) => t + l.qty * l.price, 0)
+  const lineDisc = lines.reduce((t, l) => t + l.discount, 0)
+  // تخفیف کل فاکتور = آنچه علاوه بر تخفیف ردیف‌ها کم شده. اگر «خالص فاکتور» هست از روی آن حساب می‌شود،
+  // وگرنه از برچسب «تخفیف» (اگر بیشتر از جمع تخفیف ردیف‌ها باشد، فقط اضافه‌اش).
+  let invDisc = 0
+  if (net != null) invDisc = gross - lineDisc + additions - net
+  else if (footDisc) invDisc = footDisc > lineDisc + 0.5 ? footDisc - lineDisc : (lineDisc ? 0 : footDisc)
+  if (invDisc < 0.5) invDisc = 0
+  if (invDisc) {
+    // سهم هر ردیف به نسبت مبلغ بعد از تخفیف خودش؛ گرد کردن به ریال و باقی‌مانده روی ردیف آخر
+    const base = gross - lineDisc
+    let left = Math.round(invDisc)
+    lines.forEach((l, i) => {
+      const after = l.qty * l.price - l.discount
+      const share = i === lines.length - 1 ? left : Math.round((invDisc * after) / (base || 1))
+      const add = Math.max(0, Math.min(share, after))
+      l.discount += add; left -= add
+    })
+  }
+  const discount = lines.reduce((t, l) => t + l.discount, 0)
   const buyer = clean(findLabel(g, /^خریدار/)).replace(/\*+$/, '').trim()
   return {
     invoice_no: clean(findLabel(g, /^(سند|شماره فاکتور|شماره سند)/)),
@@ -83,7 +117,7 @@ export function parseInvoiceSheet(XLSX, ws) {
     time: parseTime(findLabel(g, /^ساعت/)),
     customer: { name: buyer || 'اشخاص متفرقه', mobile: clean(findLabel(g, /^موبایل/)), phone: clean(findLabel(g, /^تلفن/)), address: clean(findLabel(g, /^آدرس/)) },
     lines,
-    net: num(findLabel(g, /^خالص فاکتور/)),
+    gross, discount, invoiceDiscount: Math.round(invDisc), additions, total: gross - discount, net,
   }
 }
 
