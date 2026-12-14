@@ -938,5 +938,25 @@ button.erow.op-person:hover { border-color: var(--brand); }
 .msg.failed .msg-bubble { outline: 2px solid var(--bad); }
 .msg-meta .ic { vertical-align: -1px; }
 .chat-threads, .thread-body { contain: content; }
-.logo-tile { display: inline-grid; place-items: center; flex-shrink: 0; background: var(--brand); box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--brand) 80%, transparent); }
+.logo-tile { display: inline-grid; place-items: center; flex-shrink: 0; background: var(--tile-bg, var(--brand)); box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--brand) 80%, transparent); }
 @media (prefers-color-scheme: dark) { .logo-tile { background: #2e4747; } }
+
+/* ===== Desktop sidebar: fully green, cream text; logo = green AV on a cream tile ===== */
+@media (min-width: 900px) {
+  .side {
+    background: #2e4747 !important; border-inline-end: 0 !important; color: #ddccc0;
+    --logo-ink: #ddccc0; --tile-bg: #ddccc0; --tile-ink: #2e4747;
+  }
+  .side .logo-lockup small { color: color-mix(in srgb, #ddccc0 80%, transparent); }
+  .side .logo-tile { box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .5); }
+  .side nav button { color: color-mix(in srgb, #ddccc0 82%, transparent); }
+  .side nav button:hover { background: rgba(221, 204, 192, .12); color: #f3ebe3; }
+  .side nav button.on { background: #ddccc0; color: #2e4747; }
+  .side nav .nav-badge { box-shadow: 0 0 0 2px #2e4747; }
+  .side-user { border-top-color: rgba(221, 204, 192, .2) !important; }
+  .side-user b { color: #f3ebe3; }
+  .side-user .muted { color: color-mix(in srgb, #ddccc0 70%, transparent); }
+  .side-user .avatar { background: #ddccc0; color: #2e4747; }
+  .side .credit { color: color-mix(in srgb, #ddccc0 75%, transparent); }
+  .side .credit:hover { color: #f3ebe3; background: rgba(221, 204, 192, .1); }
+}

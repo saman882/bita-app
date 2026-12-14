@@ -11,7 +11,7 @@ export function LogoMark({ size = 40, className = '', tile = false }) {
     return (
       <span className={`logo-tile ${className}`} style={{ width: size, height: size, borderRadius: size * 0.28 }}>
         <svg viewBox={MARK_VB} width={size * 0.66} height={size * 0.66} role="img" aria-label="آویتا">
-          <path fill="var(--cream)" d={MARK_INK} /><path fill="var(--cream)" d={MARK_DROP} />
+          <path fill="var(--tile-ink, var(--cream))" d={MARK_INK} /><path fill="var(--tile-ink, var(--cream))" d={MARK_DROP} />
         </svg>
       </span>
     )
