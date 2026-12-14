@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase, errText, adminUsers, normPw, normUser } from '../lib/supabase'
 import { PERMS, useAccess, can } from '../lib/access'
 import { fa, toEn, normalizeFa } from '../lib/fmt'
-import { Icon, Button, Sheet, Field, NumInput, Empty, useToast, SearchBox } from '../components/ui'
+import { Icon, Button, Sheet, Field, NumInput, Empty, useToast, SearchBox, Info } from '../components/ui'
 
 /* =====================================================================
    همکاران (no login) — add/edit with `staff`, delete with `staff_delete`
@@ -210,8 +210,7 @@ export function Users({ me, onMeChanged }) {
       </div>
 
       <section className="card">
-        <div className="card-head"><h2>نقش‌ها</h2><Button variant="ghost" icon="plus" onClick={() => setRoleEdit({ name: '', perms: [] })}>نقش جدید</Button></div>
-        <p className="muted small">نقش یک الگوی آماده از دسترسی‌هاست (مثلاً منشی، انباردار). هنگام ساخت حساب با انتخاب نقش، دسترسی‌هایش خودکار تیک می‌خورد و می‌توانید برای آن شخص کم و زیادشان کنید.</p>
+        <div className="card-head"><h2>نقش‌ها<Info label="نقش چیست">نقش یک الگوی آماده از دسترسی‌هاست (مثلاً منشی، انباردار). هنگام ساخت حساب با انتخاب نقش، دسترسی‌هایش خودکار تیک می‌خورد و می‌توانید برای آن شخص کم و زیادشان کنید.</Info></h2><Button variant="ghost" icon="plus" onClick={() => setRoleEdit({ name: '', perms: [] })}>نقش جدید</Button></div>
         <div className="list">
           {roles.map((r) => (
             <button key={r.id} className="list-item as-btn" disabled={r.is_manager} onClick={() => setRoleEdit({ ...r })}>

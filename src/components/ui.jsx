@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { fa, toEn, jParts, isoFromJ, jMonthLen, MONTHS, tehranIso, isoToDate, normalizeFa } from '../lib/fmt'
 
@@ -36,6 +36,10 @@ const P = {
   box: 'M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
   chat: 'M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z',
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  mic: 'M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zM19 11a7 7 0 0 1-14 0M12 18v3',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
+  clip: 'M21 11.5 12.5 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8',
+  info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 16v-5M12 8h.01',
 }
 export function Icon({ name, size = 20, className = '', stroke = 2 }) {
   return (
@@ -62,7 +66,7 @@ export function ToastProvider({ children }) {
       <div className="toasts" role="status" aria-live="polite">
         {items.map((t) => (
           <div key={t.id} className={`toast toast-${t.tone}`}>
-            <Icon name={t.tone === 'bad' ? 'alert' : 'check'} size={18} />
+            <Icon name={t.tone === 'bad' ? 'alert' : t.tone === 'info' ? 'chat' : 'check'} size={18} />
             <span>{t.text}</span>
           </div>
         ))}
@@ -118,12 +122,13 @@ export function Field({ label, hint, children }) {
   )
 }
 
-export function Kpi({ label, value, sub, tone = '', icon }) {
+export function Kpi({ label, value, sub, tone = '', icon, info }) {
   return (
     <div className={`kpi ${tone ? 'kpi-' + tone : ''}`}>
       <div className="kpi-top">
         {icon && <span className="kpi-ic"><Icon name={icon} size={16} /></span>}
         <span className="kpi-label">{label}</span>
+        {info && <Info label={`توضیح ${label}`}>{info}</Info>}
       </div>
       <div className="kpi-value">{value}</div>
       {sub && <div className="kpi-sub">{sub}</div>}
@@ -290,5 +295,37 @@ export function Credit({ className = '' }) {
       <img src={`${import.meta.env.BASE_URL}pistacode.png`} alt="" width="22" height="22" />
       <span>طراحی و توسعه: <b dir="ltr">pistacode.ir</b></span>
     </a>
+  )
+}
+
+/* ---------------- Info tip (ⓘ): explanation shown on tap ---------------- */
+export function Info({ children, label = 'توضیح' }) {
+  const [pos, setPos] = useState(null)
+  const btn = useRef(null)
+  const toggle = (e) => {
+    e.preventDefault(); e.stopPropagation()
+    if (pos) return setPos(null)
+    const r = btn.current.getBoundingClientRect()
+    const w = Math.min(320, window.innerWidth - 24)
+    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 12))
+    const below = r.bottom + 8 + 160 < window.innerHeight
+    setPos({ left, w, top: below ? r.bottom + 8 : undefined, bottom: below ? undefined : window.innerHeight - r.top + 8 })
+  }
+  useEffect(() => {
+    if (!pos) return
+    const close = () => setPos(null)
+    window.addEventListener('scroll', close, true); window.addEventListener('resize', close); document.addEventListener('pointerdown', close)
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); document.removeEventListener('pointerdown', close) }
+  }, [pos])
+  return (
+    <>
+      <button ref={btn} type="button" className={`info-btn ${pos ? 'on' : ''}`} onClick={toggle} onPointerDown={(e) => e.stopPropagation()} aria-label={label} aria-expanded={!!pos}>
+        <Icon name="info" size={17} />
+      </button>
+      {pos && createPortal(
+        <div className="info-pop floating" role="tooltip" style={{ left: pos.left, width: pos.w, top: pos.top, bottom: pos.bottom }} onPointerDown={(e) => e.stopPropagation()}>{children}</div>,
+        document.body,
+      )}
+    </>
   )
 }

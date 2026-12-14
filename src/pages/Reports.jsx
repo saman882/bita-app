@@ -7,7 +7,7 @@ import { analyze, efficiency } from '../lib/calc'
 import { useAccess, can } from '../lib/access'
 import { useWorkHours, dayMetrics } from '../lib/hours'
 import { fa, num, pct, jDate, jDateLong, tehranIso, addDays, weekStart, monthStart, jParts, MONTHS, jMd } from '../lib/fmt'
-import { Icon, Kpi, Empty, Spinner, JDateInput, useToast, effTone, Button, SearchSelect } from '../components/ui'
+import { Icon, Kpi, Empty, Spinner, JDateInput, useToast, effTone, Button, SearchSelect, Info } from '../components/ui'
 import { money } from './SalesEntry'
 
 /* ---------------- helpers ---------------- */
@@ -35,7 +35,7 @@ const pc = (r) => (r == null ? null : Math.round(r * 1000) / 10)
 const hm = (min) => { if (min == null) return '—'; const m = Math.round(min); return fa(`${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`) }
 const hrs = (min) => Math.round((min / 60) * 100) / 100
 const EFF_COLOR = (v) => (v == null ? 'var(--muted)' : v >= 95 ? 'var(--good)' : v >= 80 ? 'var(--warn)' : 'var(--bad)')
-const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316', '#64748b']
+const PALETTE = ['#2e4747', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#a8876b', '#14b8a6', '#f97316', '#64748b']
 
 /** One-sheet Excel export of a report section. rows: array of arrays (first = header). */
 async function exportSheet(title, rows, range) {
@@ -60,6 +60,18 @@ async function exportSheet(title, rows, range) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
+/** Plain-language formulas shown behind the ⓘ buttons. */
+const HOW = {
+  eff: 'بهره‌وری = زمان استاندارد ÷ زمان صرف‌شده (فقط عملیات تولیدی که زمان استاندارد دارند). سبز ۹۵٪ به بالا، زرد ۸۰ تا ۹۵٪، قرمز زیر ۸۰٪.',
+  presence: 'حضور مؤثر = (زمان عملیات تولیدی + سایر فعالیت‌ها) ÷ (زمان حضور − همهٔ استراحت‌ها)',
+  effect: 'اثربخشی = بهره‌وری × حضور مؤثر',
+  overtime: 'هر روز: (حضور − استراحت‌های بدون حقوق) − ساعت موظف (شنبه تا چهارشنبه ۸ ساعت، پنجشنبه ۴ ساعت، جمعه صفر)؛ اگر منفی شد صفر',
+  late: 'ورود بعد از ساعت شروع شیفت همان روز',
+  idle: 'زمان حضور − عملیات تولیدی − سایر فعالیت‌ها − همهٔ استراحت‌ها (کمتر از صفر نمی‌شود)',
+  work: 'زمان حضور − استراحت‌های بدون حقوق',
+  prod: 'فقط عملیات «بسته‌بندی» شمرده می‌شود تا یک محصول چند بار حساب نشود',
+}
+
 function Section({ title, sub, rows, range, children, actions }) {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
@@ -70,7 +82,7 @@ function Section({ title, sub, rows, range, children, actions }) {
   return (
     <section className="card">
       <div className="card-head">
-        <div><h2>{title}</h2>{sub && <small className="muted">{sub}</small>}</div>
+        <div><h2>{title}{sub && <Info label={`روش محاسبهٔ ${title}`}>{sub}</Info>}</h2></div>
         <div className="row-gap">{actions}{rows && <Button variant="ghost" icon="download" loading={busy} onClick={go} className="btn-xl">اکسل</Button>}</div>
       </div>
       {children}
@@ -281,12 +293,12 @@ function StaffReport({ range, workers }) {
       {!r ? <div className="page-center"><Spinner size={28} /></div> : r.people.length === 0 ? <Empty icon="users" title="در این بازه اطلاعاتی ثبت نشده" /> : (
         <>
           <div className="kpis">
-            <Kpi icon="target" label="بهره‌وری کل" value={pct(r.res.total.eff)} tone={effTone(r.res.total.eff)} sub="استاندارد ÷ صرف‌شده" />
-            <Kpi icon="bolt" label="حضور مؤثر کل" value={pct(r.T.net ? r.T.ops / r.T.net : null)} sub="(عملیات تولیدی + سایر فعالیت‌ها) ÷ (حضور − استراحت‌ها)" />
-            <Kpi icon="chart" label="اثربخشی کل" value={pct(r.effect)} tone={effTone(r.effect)} sub="بهره‌وری × حضور مؤثر" />
-            <Kpi icon="alert" label="کل تأخیر" value={hm(r.T.late)} tone={r.T.late ? 'bad' : ''} sub={`${fa(r.T.lateDays)} بار`} />
-            <Kpi icon="clock" label="کل ساعت کارکرد" value={hm(r.T.work)} sub={`${fa(r.T.days)} روز-نفر`} />
-            <Kpi icon="plus" label="کل اضافه‌کار" value={hm(r.T.overtime)} tone={r.T.overtime ? 'info' : ''} sub={`${fa(r.T.otDays)} روز`} />
+            <Kpi icon="target" label="بهره‌وری کل" value={pct(r.res.total.eff)} tone={effTone(r.res.total.eff)} info={HOW.eff} />
+            <Kpi icon="bolt" label="حضور مؤثر کل" value={pct(r.T.net ? r.T.ops / r.T.net : null)} info={HOW.presence} />
+            <Kpi icon="chart" label="اثربخشی کل" value={pct(r.effect)} tone={effTone(r.effect)} info={HOW.effect} />
+            <Kpi icon="alert" label="کل تأخیر" value={hm(r.T.late)} tone={r.T.late ? 'bad' : ''} sub={`${fa(r.T.lateDays)} بار`} info={HOW.late} />
+            <Kpi icon="clock" label="کل ساعت کارکرد" value={hm(r.T.work)} sub={`${fa(r.T.days)} روز-نفر`} info={HOW.work} />
+            <Kpi icon="plus" label="کل اضافه‌کار" value={hm(r.T.overtime)} tone={r.T.overtime ? 'info' : ''} sub={`${fa(r.T.otDays)} روز`} info={HOW.overtime} />
             <Kpi icon="alert" label="کل زمان بیکار" value={hm(r.T.idle)} tone={r.T.idle ? 'warn' : ''} />
           </div>
 
@@ -316,17 +328,17 @@ function StaffReport({ range, workers }) {
             </>}
           </Section>
 
-          <Section title="اضافه‌کار هر همکار" sub="هر روز: (حضور − ناهار) − ساعت موظف (شنبه تا چهارشنبه ۸ ساعت، پنجشنبه ۴ ساعت)" range={range}
+          <Section title="اضافه‌کار هر همکار" sub="هر روز: (حضور − استراحت‌های بدون حقوق) − ساعت موظف (شنبه تا چهارشنبه ۸ ساعت، پنجشنبه ۴ ساعت، جمعه صفر)؛ اگر منفی شد صفر" range={range}
             rows={() => [['همکار', 'روزهای حضور', 'روزهای اضافه‌کار', 'اضافه‌کار (ساعت)', 'کسر کار (ساعت)'], ...r.people.map((p) => [p.name, p.p?.days || 0, p.p?.otDays || 0, hrs(p.p?.overtime || 0), hrs(p.p?.deficit || 0)])]}>
             <HBars rows={r.people.filter((p) => p.p).map((p, i) => ({ name: p.name, v: hrs(p.p.overtime), c: PALETTE[i % 10] }))} fmt={(v) => hm(v * 60)} color={() => 'var(--info)'} />
           </Section>
 
-          <Section title="ساعت کارکرد هر همکار" sub="زمان حضور − ناهار" range={range}
+          <Section title="ساعت کارکرد هر همکار" sub="زمان حضور − استراحت‌های بدون حقوق" range={range}
             rows={() => [['همکار', 'روزهای حضور', 'کل حضور (ساعت)', 'ناهار (ساعت)', 'ساعت کارکرد'], ...r.people.map((p) => [p.name, p.p?.days || 0, hrs(p.p?.presence || 0), hrs((p.p?.presence || 0) - (p.p?.work || 0)), hrs(p.p?.work || 0)])]}>
             <HBars rows={r.people.filter((p) => p.p).map((p) => ({ name: p.name, v: hrs(p.p.work) }))} fmt={(v) => hm(v * 60)} color={() => 'var(--brand)'} />
           </Section>
 
-          <Section title="زمان بیکار هر همکار" sub="زمان حضور − زمان عملیات‌ها − صبحانه − ناهار − استراحت" range={range}
+          <Section title="زمان بیکار هر همکار" sub="زمان حضور − عملیات تولیدی − سایر فعالیت‌ها − همهٔ استراحت‌ها (کمتر از صفر نمی‌شود)" range={range}
             rows={() => [['همکار', 'کل حضور (ساعت)', 'استراحت‌ها (ساعت)', 'زمان عملیات (ساعت)', 'زمان بیکار (ساعت)'], ...r.people.map((p) => [p.name, hrs(p.p?.presence || 0), hrs(p.p?.breaks || 0), hrs(p.p?.ops || 0), hrs(p.p?.idle || 0)])]}>
             <HBars rows={r.people.filter((p) => p.p).map((p) => ({ name: p.name, v: hrs(p.p.idle) }))} fmt={(v) => hm(v * 60)} color={() => 'var(--warn)'} />
           </Section>
@@ -431,7 +443,7 @@ function ProductionReport({ range, types }) {
         <>
           {!r.hasPackaging && <div className="banner banner-warn"><Icon name="alert" /><div>در این بازه عملیات «بسته‌بندی» ثبت نشده؛ تولید کل از تعداد بسته‌بندی‌شده حساب می‌شود، پس صفر است.</div></div>}
           <div className="kpis">
-            <Kpi icon="box" label="تولید کل (بسته‌بندی‌شده)" value={num(r.total)} tone="good" sub="همهٔ محصولات" />
+            <Kpi icon="box" label="تولید کل (بسته‌بندی‌شده)" value={num(r.total)} tone="good" sub="همهٔ محصولات" info={HOW.prod} />
             {r.types.map((t) => <Kpi key={t.name} icon="tag" label={`تولید ${t.name}`} value={num(t.qty)} sub="بسته‌بندی‌شده" />)}
           </div>
 
@@ -728,12 +740,12 @@ function DashStaff({ range, onOpen }) {
       <DashHead title="همکاران" icon="users" onOpen={onOpen && (() => onOpen('staff'))} />
       {!r ? <Spinner /> : (!jobs.length && !att.length) ? <p className="muted">در این بازه اطلاعاتی ثبت نشده.</p> : <>
         <div className="kpis">
-          <Kpi icon="target" label="بهره‌وری" value={pct(r.res.total.eff)} tone={effTone(r.res.total.eff)} />
-          <Kpi icon="bolt" label="حضور مؤثر" value={pct(r.presence)} tone={effTone(r.presence)} />
-          <Kpi icon="chart" label="اثربخشی" value={pct(r.effect)} tone={effTone(r.effect)} />
-          <Kpi icon="plus" label="اضافه‌کار" value={hm(r.T.overtime)} tone={r.T.overtime ? 'info' : ''} />
-          <Kpi icon="alert" label="تأخیر" value={hm(r.T.late)} tone={r.T.late ? 'bad' : ''} sub={`${fa(r.T.lateDays)} بار`} />
-          <Kpi icon="clock" label="زمان بیکار" value={hm(r.T.idle)} tone={r.T.idle ? 'warn' : ''} />
+          <Kpi icon="target" label="بهره‌وری" value={pct(r.res.total.eff)} tone={effTone(r.res.total.eff)} info={HOW.eff} />
+          <Kpi icon="bolt" label="حضور مؤثر" value={pct(r.presence)} tone={effTone(r.presence)} info={HOW.presence} />
+          <Kpi icon="chart" label="اثربخشی" value={pct(r.effect)} tone={effTone(r.effect)} info={HOW.effect} />
+          <Kpi icon="plus" label="اضافه‌کار" value={hm(r.T.overtime)} tone={r.T.overtime ? 'info' : ''} info={HOW.overtime} />
+          <Kpi icon="alert" label="تأخیر" value={hm(r.T.late)} tone={r.T.late ? 'bad' : ''} sub={`${fa(r.T.lateDays)} بار`} info={HOW.late} />
+          <Kpi icon="clock" label="زمان بیکار" value={hm(r.T.idle)} tone={r.T.idle ? 'warn' : ''} info={HOW.idle} />
         </div>
         <div className="sub-head">بهره‌وری هر همکار</div>
         <HBars rows={r.res.workers.filter((w) => w.eff != null).map((w) => ({ name: w.name, v: pc(w.eff) }))} unit="٪" color={EFF_COLOR} />

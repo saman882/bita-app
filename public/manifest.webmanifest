@@ -1,15 +1,15 @@
 {
-  "name": "رویای بیتا — حضور، تولید و بهره‌وری",
-  "short_name": "رویای بیتا",
-  "description": "ثبت ورود و خروج، عملیات تولید و گزارش بهره‌وری",
+  "name": "سیستم جامع نرم‌افزاری آویتا",
+  "short_name": "آویتا",
+  "description": "حضور، تولید، فروش، بهره‌وری و گفت‌وگو",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1c1760",
-  "theme_color": "#3b2fc9",
+  "background_color": "#F7F3EF",
+  "theme_color": "#2E4747",
   "icons": [
     {
       "src": "icon-192.png",

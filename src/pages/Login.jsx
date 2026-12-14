@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase, usernameToEmail, errText, normPw } from '../lib/supabase'
 import { Icon, Spinner, Credit } from '../components/ui'
+import { LogoMark, LogoWord } from '../components/Logo'
 
 export default function Login() {
   const [u, setU] = useState('')
@@ -25,9 +26,8 @@ export default function Login() {
         <span className="blob b1" /><span className="blob b2" /><span className="blob b3" />
       </div>
       <form className="login-card" onSubmit={submit}>
-        <div className="logo"><Icon name="clock" size={30} stroke={2.2} /></div>
-        <h1>رویای بیتا</h1>
-        <p className="muted">ورود مدیر، ادمین و سرپرست</p>
+        <div className="login-logo"><LogoMark size={92} /><LogoWord height={24} /></div>
+        <h1>سیستم جامع نرم‌افزاری آویتا</h1>
 
         <label className="field">
           <span className="field-label">نام کاربری</span>

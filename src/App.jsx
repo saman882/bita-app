@@ -1,8 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { supabase, errText } from './lib/supabase'
 import { syncServerClock } from './lib/clock'
 import { AccessCtx, useAccess, can } from './lib/access'
-import { Icon, Spinner, ToastProvider, Button, Credit } from './components/ui'
+import { Icon, Spinner, ToastProvider, Button, Credit, useToast } from './components/ui'
 import Login from './pages/Login'
 import Account from './pages/Account'
 import Entry from './pages/Entry'
@@ -10,6 +10,8 @@ import BaseInfo from './pages/BaseInfo'
 import Purge from './pages/Purge'
 import Backup from './pages/Backup'
 import { Users } from './pages/People'
+import Chat, { previewOf } from './pages/Chat'
+import { Logo, LogoMark } from './components/Logo'
 
 const Reports = lazy(() => import('./pages/Reports'))
 const Dashboard = lazy(() => import('./pages/Reports').then((m) => ({ default: m.Dashboard })))
@@ -19,8 +21,9 @@ const ALL_TABS = [
   { id: 'dashboard', label: 'داشبورد', short: 'خانه', icon: 'home', perms: ['reports_staff', 'reports_production', 'reports_sales'] },
   { id: 'reports', label: 'گزارش‌ها', icon: 'chart', perms: ['reports_staff', 'reports_production', 'reports_sales'] },
   { id: 'entry', label: 'ثبت روزانه', short: 'ثبت', icon: 'cal', perms: ['entry_production', 'entry_sales'] },
+  { id: 'chat', label: 'گفت‌وگو', icon: 'chat' },
   { id: 'base', label: 'اطلاعات پایه', short: 'اطلاعات', icon: 'box' },
-  { id: 'users', label: 'حساب‌های کاربری', short: 'حساب‌ها', icon: 'key', perms: ['users'] },
+  { id: 'users', label: 'حساب‌های کاربری', short: 'حساب‌ها', icon: 'key', perms: ['users'], desktopOnly: true },
   { id: 'backup', label: 'پشتیبان‌گیری', icon: 'download', perms: ['data_purge'], desktopOnly: true },
   { id: 'purge', label: 'پاک‌سازی داده‌ها', icon: 'trash', perms: ['data_purge'], desktopOnly: true },
   { id: 'account', label: 'حساب من', short: 'من', icon: 'user' },
@@ -93,7 +96,7 @@ async function checkVersion() {
 }
 
 const Splash = () => (
-  <div className="page-center full"><div className="logo pulse-soft"><Icon name="clock" size={30} /></div><Spinner /></div>
+  <div className="page-center full"><LogoMark className="pulse-soft" size={64} /><Spinner /></div>
 )
 
 function Shell({ profile, reloadProfile }) {
@@ -106,6 +109,33 @@ function Shell({ profile, reloadProfile }) {
   const [workers, setWorkers] = useState([])
   const [navKey, setNavKey] = useState(0)
   const [reportTab, setReportTab] = useState(null)
+
+  // Chat: unread badge + realtime events (broadcast to the chat page as window events)
+  const [unread, setUnread] = useState(0)
+  const toast = useToast()
+  const tabRef = useRef(tab); tabRef.current = tab
+  const refreshUnread = useCallback(async () => {
+    const { data } = await supabase.rpc('chat_unread_total')
+    if (typeof data === 'number') setUnread(data)
+  }, [])
+  useEffect(() => {
+    refreshUnread()
+    const ch = supabase.channel('chat-rt')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, (p) => {
+        const row = p.new
+        if (!row?.id) return
+        window.dispatchEvent(new CustomEvent('chat-msg', { detail: { type: p.eventType, row } }))
+        if (p.eventType === 'INSERT' && row.sender_id !== profile.id) {
+          refreshUnread()
+          if (tabRef.current !== 'chat') toast(`پیام تازه: ${previewOf({ kind: row.kind, body: row.body, file_name: row.file_name })}`.slice(0, 90), 'info')
+        }
+      })
+      .subscribe()
+    const vis = () => document.visibilityState === 'visible' && refreshUnread()
+    document.addEventListener('visibilitychange', vis)
+    return () => { supabase.removeChannel(ch); document.removeEventListener('visibilitychange', vis) }
+  }, [profile.id, refreshUnread, toast])
+  useEffect(() => { document.title = (unread > 0 ? `(${unread.toLocaleString('fa-IR')}) ` : '') + 'سیستم جامع نرم‌افزاری آویتا' }, [unread])
 
   const loadWorkers = useCallback(async () => {
     const { data } = await supabase.from('workers').select('*').order('full_name')
@@ -125,11 +155,11 @@ function Shell({ profile, reloadProfile }) {
   return (
     <div className="shell">
       <aside className="side">
-        <div className="brand"><span className="logo sm"><Icon name="clock" size={18} /></span><b>رویای بیتا</b></div>
+        <Logo className="side-logo" />
         <nav>
           {tabs.map((t) => (
             <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
-              <Icon name={t.icon} /><span>{t.label}</span>
+              <Icon name={t.icon} /><span>{t.label}</span>{t.id === 'chat' && unread > 0 && <span className="nav-badge">{unread > 99 ? '۹۹+' : unread.toLocaleString('fa-IR')}</span>}
             </button>
           ))}
         </nav>
@@ -139,25 +169,26 @@ function Shell({ profile, reloadProfile }) {
 
       <main className="main">
         <header className="topbar">
-          <div className="brand"><span className="logo sm"><Icon name="clock" size={18} /></span><b>رویای بیتا</b><span className="role-chip">{access.role}</span></div>
+          <div className="brand"><LogoMark size={34} /><b>آویتا</b><span className="role-chip">{access.role}</span></div>
           <button className="avatar sm" aria-label="حساب من" onClick={() => go('account')}>{profile.full_name.trim()[0]}</button>
         </header>
         <div key={`${tab}-${navKey}`} className="view">
           {tab === 'dashboard' && <Suspense fallback={<div className="page-center"><Spinner size={28} /></div>}><Dashboard onOpen={(t) => go('reports', t)} /></Suspense>}
           {tab === 'reports' && <Suspense fallback={<div className="page-center"><Spinner size={28} /></div>}><Reports workers={workers} initialTab={reportTab} /></Suspense>}
           {tab === 'entry' && <Entry />}
+          {tab === 'chat' && <Chat me={profile} onUnreadChange={refreshUnread} />}
           {tab === 'base' && <BaseInfo workers={workers} reloadWorkers={loadWorkers} me={profile} />}
           {tab === 'users' && can(access, 'users') && <Users me={profile} onMeChanged={reloadProfile} />}
           {tab === 'backup' && can(access, 'data_purge') && <Backup />}
           {tab === 'purge' && can(access, 'data_purge') && <Purge />}
-          {tab === 'account' && <Account profile={profile} onChanged={reloadProfile} onPurge={() => go('purge')} onBackup={() => go('backup')} />}
+          {tab === 'account' && <Account profile={profile} onChanged={reloadProfile} onPurge={() => go('purge')} onBackup={() => go('backup')} onUsers={() => go('users')} />}
         </div>
       </main>
 
       <nav className="bottom-nav">
         {tabs.filter((t) => !t.desktopOnly).map((t) => (
           <button key={t.id} className={tab === t.id ? 'on' : ''} onClick={() => go(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
-            <Icon name={t.icon} size={22} /><span>{t.short || t.label}</span>
+            <span className="nav-ic"><Icon name={t.icon} size={22} />{t.id === 'chat' && unread > 0 && <span className="nav-badge">{unread > 99 ? '۹۹+' : unread.toLocaleString('fa-IR')}</span>}</span><span>{t.short || t.label}</span>
           </button>
         ))}
       </nav>

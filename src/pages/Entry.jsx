@@ -4,7 +4,7 @@ import { efficiency } from '../lib/calc'
 import { useAccess, can } from '../lib/access'
 import { useWorkHours, defaultsFor, dayKind, dayMetrics, breaksOf } from '../lib/hours'
 import { fa, num, pct, jDateLong, tehranIso, addDays, normalizeFa, humanDur, toEn } from '../lib/fmt'
-import { Icon, Button, Sheet, Field, NumInput, Empty, Spinner, useToast, effTone, JCalendar, SearchSelect, TimeInput, SearchBox, JDateInput, isTime } from '../components/ui'
+import { Icon, Button, Sheet, Field, NumInput, Empty, Spinner, useToast, effTone, JCalendar, SearchSelect, TimeInput, SearchBox, JDateInput, isTime, Info } from '../components/ui'
 import SalesEntry from './SalesEntry'
 
 const t5 = (t) => (t ? String(t).slice(0, 5) : '')
@@ -251,7 +251,7 @@ function HoursEditor({ wh, onClose, onSaved }) {
   return (
     <Sheet open onClose={onClose} title="ساعت‌های کاری پیش‌فرض" footer={<Button className="btn-block" icon="check" loading={busy} onClick={save}>ذخیره</Button>}>
       <div className="form">
-        <p className="muted small">این ساعت‌ها برای همهٔ همکاران پیش‌فرض است و در ثبت حضور برای هر نفر قابل تغییر است. ساعت کار موظف هر روز (مبنای اضافه‌کار) = ساعت شیفت منهای استراحت‌هایی که «از کارکرد کم می‌شود» (مثل ناهار).</p>
+        <p className="muted small with-info">پیش‌فرض همهٔ همکاران؛ در ثبت حضور برای هر نفر قابل تغییر است.<Info label="ساعت موظف چطور حساب می‌شود">ساعت کار موظف هر روز (مبنای اضافه‌کار) = ساعت شیفت منهای استراحت‌هایی که «از کارکرد کم می‌شود» (مثل ناهار). این ساعت‌ها برای همهٔ همکاران پیش‌فرض است و در ثبت حضور برای هر نفر قابل تغییر است.</Info></p>
         <div className="tpair"><span>شنبه تا چهارشنبه</span><TimeInput value={f.weekday.in} onChange={(v) => setShift('weekday', 'in', v)} /><i>تا</i><TimeInput value={f.weekday.out} onChange={(v) => setShift('weekday', 'out', v)} /></div>
         <div className="tpair"><span>پنجشنبه</span><TimeInput value={f.thursday.in} onChange={(v) => setShift('thursday', 'in', v)} /><i>تا</i><TimeInput value={f.thursday.out} onChange={(v) => setShift('thursday', 'out', v)} /></div>
         <div className="sub-head">استراحت‌ها</div>
@@ -527,7 +527,7 @@ function OtherDay({ worker, date, cat, onSaved }) {
 
   return (
     <>
-      <p className="muted small">کارهایی که به محصول خاصی مربوط نیستند (مثل نظافت، تعمیرات، جلسه). زمان استاندارد ندارند و در «بهره‌وری» حساب نمی‌شوند، ولی در «حضور مؤثر» حساب می‌شوند.</p>
+      <p className="muted small with-info">کارهای بدون محصول (نظافت، تعمیرات، جلسه و…)<Info label="سایر فعالیت‌ها چطور حساب می‌شوند">کارهایی که به محصول خاصی مربوط نیستند (مثل نظافت، تعمیرات، جلسه). زمان استاندارد ندارند و در «بهره‌وری» حساب نمی‌شوند، ولی در «حضور مؤثر» حساب می‌شوند.</Info></p>
       {other.length > 0 && (
         <div className="jobs">
           <div className="sub-head">ثبت‌شده در این روز</div>

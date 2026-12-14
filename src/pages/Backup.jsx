@@ -33,7 +33,7 @@ export default function Backup() {
     try {
       const { data, error } = await supabase.rpc('get_backup', { p_id: b.id })
       if (error) throw error
-      const base = `پشتیبان رویای بیتا ${stamp(b.created_at)}`
+      const base = `پشتیبان آویتا ${stamp(b.created_at)}`
       if (kind === 'json') {
         await saveBlob(new Blob([JSON.stringify({ app: 'royaye-bita', created_at: b.created_at, kind: b.kind, data }, null, 1)], { type: 'application/json' }), `${base}.json`)
       } else {

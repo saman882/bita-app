@@ -1,5 +1,5 @@
 // App shell cache. Data (Supabase) always goes to the network.
-const CACHE = 'bita-v4'
+const CACHE = 'bita-v5'
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png']
 
 self.addEventListener('install', (e) => {

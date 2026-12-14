@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase, errText } from '../lib/supabase'
 import { fa, normalizeFa, toEn } from '../lib/fmt'
-import { Icon, Button, Sheet, Field, Empty, Spinner, useToast, SearchBox, NumInput } from '../components/ui'
+import { Icon, Button, Sheet, Field, Empty, Spinner, useToast, SearchBox, NumInput, Info } from '../components/ui'
 import { useAccess, can } from '../lib/access'
 import { money } from './SalesEntry'
 
-const COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6', '#f97316', '#64748b']
+const COLORS = ['#2e4747', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#a8876b', '#14b8a6', '#f97316', '#64748b']
 const TABS = [['types', 'انواع محصول', 'tag'], ['products', 'محصولات', 'box'], ['stages', 'عملیات‌ها', 'layers'], ['standards', 'زمان استاندارد', 'clock'], ['tasks', 'سایر فعالیت‌ها', 'list']]
 
 export default function Catalog({ onBack }) {
@@ -234,8 +234,7 @@ function Standards({ d, reload }) {
 
   return (
     <div className="card">
-      <p className="muted small">زمان لازم برای <b>یک عدد</b>، به <b>ثانیه</b>.</p>
-      <div className="banner"><Icon name="clock" /><div><b>عملیات بدون زمان:</b> اگر عملیاتی زمان استاندارد ندارد (مثلاً بارگیری)، خانه‌اش را <b>خالی</b> بگذارید. ساعت آن عملیات در «حضور مؤثر» حساب می‌شود ولی در «بهره‌وری» حساب نمی‌شود. اگر زمانی را پاک کنید، ثبت‌های قبلی آن عملیات هم از بهره‌وری خارج می‌شوند؛ تغییر یک عدد فقط روی ثبت‌های بعدی اثر دارد.</div></div>
+      <p className="muted small with-info">زمان لازم برای <b>یک عدد</b>، به <b>ثانیه</b>. خانهٔ خالی = عملیات بدون زمان.<Info label="زمان استاندارد چطور اثر دارد"><b>عملیات بدون زمان:</b> اگر عملیاتی زمان استاندارد ندارد (مثلاً بارگیری)، خانه‌اش را <b>خالی</b> بگذارید. ساعت آن عملیات در «حضور مؤثر» حساب می‌شود ولی در «بهره‌وری» حساب نمی‌شود. اگر زمانی را پاک کنید، ثبت‌های قبلی آن عملیات هم از بهره‌وری خارج می‌شوند؛ تغییر یک عدد فقط روی ثبت‌های بعدی اثر دارد. بهره‌وری = زمان استاندارد ÷ زمان صرف‌شده.</Info></p>
       <div className="table-wrap">
         <table className="table std-grid">
           <thead><tr><th>عملیات</th>{d.types.map((t) => <th key={t.id}>{t.name}</th>)}</tr></thead>
