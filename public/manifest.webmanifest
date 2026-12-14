@@ -8,21 +8,21 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F7F3EF",
+  "background_color": "#2E4747",
   "theme_color": "#2E4747",
   "icons": [
     {
-      "src": "icon-192.png",
+      "src": "avita-192.png",
       "sizes": "192x192",
       "type": "image/png"
     },
     {
-      "src": "icon-512.png",
+      "src": "avita-512.png",
       "sizes": "512x512",
       "type": "image/png"
     },
     {
-      "src": "icon-maskable.png",
+      "src": "avita-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

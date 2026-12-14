@@ -26,7 +26,7 @@ export default function Login() {
         <span className="blob b1" /><span className="blob b2" /><span className="blob b3" />
       </div>
       <form className="login-card" onSubmit={submit}>
-        <div className="login-logo"><LogoMark size={92} /><LogoWord height={24} /></div>
+        <div className="login-logo"><LogoMark size={88} tile /><LogoWord height={24} /></div>
         <h1>سیستم جامع نرم‌افزاری آویتا</h1>
 
         <label className="field">

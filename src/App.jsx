@@ -5,16 +5,21 @@ import { AccessCtx, useAccess, can } from './lib/access'
 import { Icon, Spinner, ToastProvider, Button, Credit, useToast } from './components/ui'
 import Login from './pages/Login'
 import Account from './pages/Account'
-import Entry from './pages/Entry'
-import BaseInfo from './pages/BaseInfo'
-import Purge from './pages/Purge'
-import Backup from './pages/Backup'
-import { Users } from './pages/People'
-import Chat, { previewOf } from './pages/Chat'
+import { previewOf } from './lib/chatFmt'
 import { Logo, LogoMark } from './components/Logo'
 
 const Reports = lazy(() => import('./pages/Reports'))
 const Dashboard = lazy(() => import('./pages/Reports').then((m) => ({ default: m.Dashboard })))
+// Every section is its own small file, downloaded only when opened (and pre-fetched in idle time).
+const loadEntry = () => import('./pages/Entry')
+const loadChat = () => import('./pages/Chat')
+const Entry = lazy(loadEntry)
+const Chat = lazy(loadChat)
+const BaseInfo = lazy(() => import('./pages/BaseInfo'))
+const Purge = lazy(() => import('./pages/Purge'))
+const Backup = lazy(() => import('./pages/Backup'))
+const Users = lazy(() => import('./pages/People').then((m) => ({ default: m.Users })))
+const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 4000 }) : setTimeout(fn, 1500))
 
 /** Tabs in display order; each is shown only with one of the listed permissions. */
 const ALL_TABS = [
@@ -96,7 +101,7 @@ async function checkVersion() {
 }
 
 const Splash = () => (
-  <div className="page-center full"><LogoMark className="pulse-soft" size={64} /><Spinner /></div>
+  <div className="page-center full"><LogoMark className="pulse-soft" size={64} tile /><Spinner /></div>
 )
 
 function Shell({ profile, reloadProfile }) {
@@ -114,9 +119,13 @@ function Shell({ profile, reloadProfile }) {
   const [unread, setUnread] = useState(0)
   const toast = useToast()
   const tabRef = useRef(tab); tabRef.current = tab
-  const refreshUnread = useCallback(async () => {
-    const { data } = await supabase.rpc('chat_unread_total')
-    if (typeof data === 'number') setUnread(data)
+  const unreadTimer = useRef(null)
+  const refreshUnread = useCallback(() => {
+    clearTimeout(unreadTimer.current)
+    unreadTimer.current = setTimeout(async () => {
+      const { data } = await supabase.rpc('chat_unread_total')
+      if (typeof data === 'number') setUnread(data)
+    }, 200)
   }, [])
   useEffect(() => {
     refreshUnread()
@@ -124,13 +133,19 @@ function Shell({ profile, reloadProfile }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages' }, (p) => {
         const row = p.new
         if (!row?.id) return
-        window.dispatchEvent(new CustomEvent('chat-msg', { detail: { type: p.eventType, row } }))
+        window.dispatchEvent(new CustomEvent('chat-msg', { detail: { type: p.eventType, row, table: 'chat_messages' } }))
         if (p.eventType === 'INSERT' && row.sender_id !== profile.id) {
-          refreshUnread()
+          const open = tabRef.current === 'chat' && sessionStorage.getItem('chat-open') === row.thread_id && document.visibilityState === 'visible'
+          if (!open) setUnread((n) => n + 1) // counted locally, no server round trip
           if (tabRef.current !== 'chat') toast(`پیام تازه: ${previewOf({ kind: row.kind, body: row.body, file_name: row.file_name })}`.slice(0, 90), 'info')
         }
       })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_members', filter: `user_id=eq.${profile.id}` }, (p) => {
+        window.dispatchEvent(new CustomEvent('chat-msg', { detail: { type: 'INSERT', row: p.new, table: 'chat_members' } }))
+        refreshUnread()
+      })
       .subscribe()
+    idle(() => { loadChat(); loadEntry() })
     const vis = () => document.visibilityState === 'visible' && refreshUnread()
     document.addEventListener('visibilitychange', vis)
     return () => { supabase.removeChannel(ch); document.removeEventListener('visibilitychange', vis) }
@@ -169,12 +184,13 @@ function Shell({ profile, reloadProfile }) {
 
       <main className="main">
         <header className="topbar">
-          <div className="brand"><LogoMark size={34} /><b>آویتا</b><span className="role-chip">{access.role}</span></div>
+          <div className="brand"><LogoMark size={34} tile /><b>آویتا</b><span className="role-chip">{access.role}</span></div>
           <button className="avatar sm" aria-label="حساب من" onClick={() => go('account')}>{profile.full_name.trim()[0]}</button>
         </header>
         <div key={`${tab}-${navKey}`} className="view">
-          {tab === 'dashboard' && <Suspense fallback={<div className="page-center"><Spinner size={28} /></div>}><Dashboard onOpen={(t) => go('reports', t)} /></Suspense>}
-          {tab === 'reports' && <Suspense fallback={<div className="page-center"><Spinner size={28} /></div>}><Reports workers={workers} initialTab={reportTab} /></Suspense>}
+          <Suspense fallback={<div className="page-center"><Spinner size={28} /></div>}>
+          {tab === 'dashboard' && <Dashboard onOpen={(t) => go('reports', t)} />}
+          {tab === 'reports' && <Reports workers={workers} initialTab={reportTab} />}
           {tab === 'entry' && <Entry />}
           {tab === 'chat' && <Chat me={profile} onUnreadChange={refreshUnread} />}
           {tab === 'base' && <BaseInfo workers={workers} reloadWorkers={loadWorkers} me={profile} />}
@@ -182,6 +198,7 @@ function Shell({ profile, reloadProfile }) {
           {tab === 'backup' && can(access, 'data_purge') && <Backup />}
           {tab === 'purge' && can(access, 'data_purge') && <Purge />}
           {tab === 'account' && <Account profile={profile} onChanged={reloadProfile} onPurge={() => go('purge')} onBackup={() => go('backup')} onUsers={() => go('users')} />}
+          </Suspense>
         </div>
       </main>
 
