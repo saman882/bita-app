@@ -960,3 +960,9 @@ button.erow.op-person:hover { border-color: var(--brand); }
   .side .credit { color: color-mix(in srgb, #ddccc0 75%, transparent); }
   .side .credit:hover { color: #f3ebe3; background: rgba(221, 204, 192, .1); }
 }
+
+.msg-meta { display: inline-flex; align-items: center; gap: 4px; }
+.ticks { opacity: .8; }
+.ticks.seen { opacity: 1; color: var(--cream, #ddccc0); }
+
+@media (max-width:899px){ .rec-hint{display:none} }

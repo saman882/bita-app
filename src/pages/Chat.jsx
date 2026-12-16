@@ -345,6 +345,22 @@ function Thread({ thread, me, names, onBack, onRead, onInfo }) {
   const setMsgs = useCallback((fn) => setMsgsRaw((m) => { const v = typeof fn === 'function' ? fn(m) : fn; cache.msgs.set(thread.id, v); return v }), [thread.id])
 
   const markRead = useCallback(() => { supabase.rpc('chat_mark_read', { p_thread: thread.id }).then(() => onRead?.(thread.id)) }, [thread.id, onRead])
+  // "seen": the latest time any other member opened this chat
+  const [seenAt, setSeenAt] = useState(0)
+  useEffect(() => {
+    let on = true
+    const bump = (rows) => { const t = Math.max(0, ...rows.filter((r) => r.user_id !== me.id && r.last_read_at).map((r) => +new Date(r.last_read_at))); setSeenAt((v) => Math.max(v, t)) }
+    supabase.from('chat_members').select('user_id,last_read_at').eq('thread_id', thread.id).then(({ data }) => { if (on && data) bump(data) })
+    const h = (e) => { if (e.detail.thread_id === thread.id) bump([e.detail]) }
+    window.addEventListener('chat-read', h)
+    return () => { on = false; window.removeEventListener('chat-read', h) }
+  }, [thread.id, me.id])
+  // a chat open in a hidden tab is not "seen"
+  useEffect(() => {
+    const v = () => document.visibilityState === 'visible' && markRead()
+    document.addEventListener('visibilitychange', v)
+    return () => document.removeEventListener('visibilitychange', v)
+  }, [markRead])
 
   useEffect(() => {
     let on = true
@@ -374,7 +390,7 @@ function Thread({ thread, me, names, onBack, onRead, onInfo }) {
         if (type === 'INSERT') return m.some((x) => x.id === row.id) ? m : [...m, row]
         return m.map((x) => (x.id === row.id ? row : x))
       })
-      if (type === 'INSERT' && row.sender_id !== me.id) markRead()
+      if (type === 'INSERT' && row.sender_id !== me.id && document.visibilityState === 'visible') markRead()
     }
     window.addEventListener('chat-msg', h)
     return () => window.removeEventListener('chat-msg', h)
@@ -448,7 +464,7 @@ function Thread({ thread, me, names, onBack, onRead, onInfo }) {
               return (
                 <div key={m.id} className="msg-row-wrap">
                   {sep && <div className="day-sep"><span>{d === tehranIso() ? 'امروز' : jDateLong(d)}</span></div>}
-                  <Bubble m={m} mine={mine} name={showName ? (names[m.sender_id] || 'کاربر حذف‌شده') : null} onDelete={del} />
+                  <Bubble m={m} mine={mine} seen={mine && +new Date(m.created_at) <= seenAt} name={showName ? (names[m.sender_id] || 'کاربر حذف‌شده') : null} onDelete={del} />
                 </div>
               )
             })}
@@ -460,13 +476,28 @@ function Thread({ thread, me, names, onBack, onRead, onInfo }) {
   )
 }
 
-const Bubble = memo(function Bubble({ m, mine, name, onDelete }) {
+const DEL_MS = 2 * 60 * 1000
+const Ticks = ({ seen }) => (
+  <svg className={`ticks ${seen ? 'seen' : ''}`} width="17" height="11" viewBox="0 0 17 11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-label={seen ? 'دیده شد' : 'ارسال شد'}>
+    <path d="M1 5.8 4.4 9.2 11 1.8" />{seen && <path d="M6.4 8.4 7.2 9.2 15.8 1.8" />}
+  </svg>
+)
+const Bubble = memo(function Bubble({ m, mine, seen, name, onDelete }) {
   const [menu, setMenu] = useState(false)
+  // a message can be deleted for 2 minutes after sending
+  const [, tick] = useState(0)
+  const left = DEL_MS - (Date.now() - +new Date(m.created_at))
+  const canDel = typeof m.id === 'number' && left > 0
+  useEffect(() => {
+    if (!mine || !canDel) return
+    const t = setTimeout(() => { setMenu(false); tick((x) => x + 1) }, left + 100)
+    return () => clearTimeout(t)
+  }, [mine, canDel, left > 0]) // eslint-disable-line react-hooks/exhaustive-deps
   const deleted = !!m.deleted_at
   const real = typeof m.id === 'number'
   return (
     <div className={`msg ${mine ? 'mine' : ''} ${deleted ? 'deleted' : ''} ${m.pending ? 'pending' : ''} ${m.failed ? 'failed' : ''}`}
-      onContextMenu={(e) => { if (mine && !deleted && real) { e.preventDefault(); setMenu(true) } }}>
+      onContextMenu={(e) => { if (mine && !deleted && real && canDel) { e.preventDefault(); setMenu(true) } }}>
       <div className="msg-bubble">
         {name && <b className="msg-name">{name}</b>}
         {deleted ? <span className="muted"><Icon name="trash" size={14} /> این پیام حذف شد</span> : (
@@ -477,9 +508,9 @@ const Bubble = memo(function Bubble({ m, mine, name, onDelete }) {
             {m.body && <p className="msg-text">{m.body}</p>}
           </>
         )}
-        <span className="msg-meta">{m.failed ? 'ارسال نشد' : m.pending ? <><Icon name="clock" size={11} /> در حال ارسال</> : hhmm(m.created_at)}</span>
+        <span className="msg-meta">{m.failed ? 'ارسال نشد' : m.pending ? <><Icon name="clock" size={11} /> در حال ارسال</> : <>{hhmm(m.created_at)}{mine && !deleted && <Ticks seen={seen} />}</>}</span>
       </div>
-      {mine && !deleted && real && (
+      {mine && !deleted && real && canDel && (
         <div className="msg-actions">
           {menu ? (
             <><button className="btn btn-danger btn-xs" onClick={() => { setMenu(false); onDelete(m) }}>حذف</button><button className="btn btn-ghost btn-xs" onClick={() => setMenu(false)}>نه</button></>
@@ -638,11 +669,24 @@ function Composer({ thread, me, addTemp, settle, failTemp }) {
     setRec(null)
   }
 
+  // desktop: Enter sends the recording
+  const stopRef = useRef(null)
+  stopRef.current = stopRec
+  useEffect(() => {
+    if (!rec) return
+    const k = (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !window.matchMedia('(min-width: 900px)').matches) return
+      e.preventDefault(); stopRef.current(true)
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [rec])
+
   if (rec) {
     return (
       <div className="composer recording">
         <button className="icon-btn" onClick={() => stopRec(false)} aria-label="لغو ضبط"><Icon name="trash" size={20} /></button>
-        <span className="rec-dot" /><b className="mono grow">{mmss(sec)}</b><span className="muted small">در حال ضبط…</span>
+        <span className="rec-dot" /><b className="mono grow">{mmss(sec)}</b><span className="muted small">در حال ضبط…<span className="rec-hint"> (Enter برای ارسال)</span></span>
         <button className="send-btn" onClick={() => stopRec(true)} aria-label="ارسال پیام صوتی"><Icon name="send" size={20} /></button>
       </div>
     )

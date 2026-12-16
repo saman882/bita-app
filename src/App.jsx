@@ -144,6 +144,9 @@ function Shell({ profile, reloadProfile }) {
         window.dispatchEvent(new CustomEvent('chat-msg', { detail: { type: 'INSERT', row: p.new, table: 'chat_members' } }))
         refreshUnread()
       })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_members' }, (p) => {
+        if (p.new?.thread_id) window.dispatchEvent(new CustomEvent('chat-read', { detail: p.new }))
+      })
       .subscribe()
     idle(() => { loadChat(); loadEntry() })
     const vis = () => document.visibilityState === 'visible' && refreshUnread()
