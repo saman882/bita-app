@@ -4,7 +4,7 @@ import { Icon, Spinner, Sheet, SearchBox, Empty, Button, Field, useToast } from 
 import { fa, jDateLong, tehranIso, normalizeFa } from '../lib/fmt'
 import { saveBlob } from '../lib/download'
 import { useAccess, can } from '../lib/access'
-import { previewOf } from '../lib/chatFmt'
+import { previewOf, STICKERS, stickerOf } from '../lib/chatFmt'
 
 const PAGE = 40
 const MAX_MB = 25
@@ -493,19 +493,20 @@ const Bubble = memo(function Bubble({ m, mine, seen, name, onDelete }) {
     const t = setTimeout(() => { setMenu(false); tick((x) => x + 1) }, left + 100)
     return () => clearTimeout(t)
   }, [mine, canDel, left > 0]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sticker = stickerOf(m.body)
   const deleted = !!m.deleted_at
   const real = typeof m.id === 'number'
   return (
     <div className={`msg ${mine ? 'mine' : ''} ${deleted ? 'deleted' : ''} ${m.pending ? 'pending' : ''} ${m.failed ? 'failed' : ''}`}
       onContextMenu={(e) => { if (mine && !deleted && real && canDel) { e.preventDefault(); setMenu(true) } }}>
-      <div className="msg-bubble">
+      <div className={`msg-bubble ${sticker ? 'msg-sticker' : ''}`}>
         {name && <b className="msg-name">{name}</b>}
         {deleted ? <span className="muted"><Icon name="trash" size={14} /> این پیام حذف شد</span> : (
           <>
             {m.kind === 'image' && <ImageMsg m={m} />}
             {m.kind === 'voice' && <VoiceMsg m={m} />}
             {m.kind === 'file' && <FileMsg m={m} />}
-            {m.body && <p className="msg-text">{m.body}</p>}
+            {sticker ? <span className="sticker" aria-label="استیکر">{sticker}</span> : m.body && <p className="msg-text">{m.body}</p>}
           </>
         )}
         <span className="msg-meta">{m.failed ? 'ارسال نشد' : m.pending ? <><Icon name="clock" size={11} /> در حال ارسال</> : <>{hhmm(m.created_at)}{mine && !deleted && <Ticks seen={seen} />}</>}</span>
@@ -596,6 +597,20 @@ function Composer({ thread, me, addTemp, settle, failTemp }) {
     const { data, error } = await supabase.rpc('chat_send', { p_thread: thread.id, ...args })
     if (error) throw error
     return data
+  }
+
+  const [stk, setStk] = useState(false)
+  useEffect(() => {
+    if (!stk) return
+    const k = (e) => e.key === 'Escape' && setStk(false)
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [stk])
+  const sendSticker = (em) => {
+    setStk(false)
+    const id = tempId(), body = `[[st:${em}]]`
+    addTemp({ ...base(), id, kind: 'text', body })
+    send({ p_kind: 'text', p_body: body }).then((row) => settle(id, row)).catch((e) => { failTemp(id); toast(errText(e), 'bad') })
   }
 
   const sendText = () => {
@@ -693,6 +708,14 @@ function Composer({ thread, me, addTemp, settle, failTemp }) {
   }
   return (
     <div className="composer">
+      {stk && (
+        <div className="sticker-panel" role="dialog" aria-label="استیکرها">
+          {STICKERS.map((em) => <button key={em} className="sticker-pick" onClick={() => sendSticker(em)} aria-label={`استیکر ${em}`}>{em}</button>)}
+        </div>
+      )}
+      <button className={`icon-btn ${stk ? 'on' : ''}`} onClick={() => setStk((v) => !v)} aria-label="استیکرها" aria-expanded={stk}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12a8 8 0 1 0-8 8h1.5c3.6 0 6.5-2.9 6.5-6.5z" /><path d="M20 13.5c-3.5.2-6.5-2.5-6.5-6" /><circle cx="9" cy="10" r=".7" fill="currentColor" /><path d="M8.5 14c.8 1.2 2.2 1.8 3.5 1.6" /></svg>
+      </button>
       <input ref={fileRef} type="file" multiple hidden onChange={(e) => onFiles([...e.target.files])} />
       <button className="icon-btn" onClick={() => fileRef.current?.click()} aria-label="پیوست فایل"><Icon name="clip" size={21} /></button>
       <textarea ref={ta} className="input composer-input" rows={1} dir="auto" placeholder="پیام…" value={text} onChange={(e) => setText(e.target.value)}

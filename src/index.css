@@ -966,3 +966,13 @@ button.erow.op-person:hover { border-color: var(--brand); }
 .ticks.seen { opacity: 1; color: var(--cream, #ddccc0); }
 
 @media (max-width:899px){ .rec-hint{display:none} }
+
+.msg-bubble.msg-sticker { background: transparent !important; box-shadow: none; border: 0; padding: 0 2px; color: inherit; }
+.msg.mine .msg-bubble.msg-sticker, .msg:not(.mine) .msg-bubble.msg-sticker { background: transparent; }
+.sticker { display: block; font-size: 4rem; line-height: 1.15; }
+.msg-sticker .msg-meta { color: var(--muted); }
+.msg-sticker .ticks.seen { color: var(--brand); }
+.composer .icon-btn.on { color: var(--brand); }
+.sticker-panel { position: absolute; bottom: 100%; inset-inline: 8px; margin-bottom: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 4px; max-height: 240px; overflow-y: auto; z-index: 5; }
+.sticker-pick { font-size: 2rem; line-height: 1; padding: 8px 0; border: 0; background: none; border-radius: 12px; cursor: pointer; }
+.sticker-pick:hover, .sticker-pick:active { background: var(--cream-chip, #eee); }
